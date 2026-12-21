@@ -558,6 +558,30 @@ export async function listOrderSummaries(db: Database, userId: string, limit = 1
   return out;
 }
 
+export async function getOrderHistory(db: Database, userId: string, limit = 5) {
+  const summaries = await listOrderSummaries(db, userId, limit);
+  const ordersOut = [];
+  for (const s of summaries) {
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, s.order_id));
+    ordersOut.push({
+      ...s,
+      items: items
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((it) => ({
+          dish_id: it.dishId,
+          name: it.name,
+          quantity: it.quantity,
+          price_paise: it.pricePaise,
+        })),
+    });
+  }
+  return {
+    count: ordersOut.length,
+    orders: ordersOut,
+    note: "Most recent first. Use this for reorders (\"my usual\"). Dishes are re-validated against the current profile when added to the cart.",
+  };
+}
+
 export async function cancelOrder(
   db: Database,
   userId: string,
