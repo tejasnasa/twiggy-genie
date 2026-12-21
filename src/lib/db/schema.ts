@@ -365,6 +365,7 @@ export const agentRuns = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type Profile = typeof profiles.$inferSelect;
+export type Address = typeof addresses.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type Dish = typeof dishes.$inferSelect;
 export type Cart = typeof carts.$inferSelect;
