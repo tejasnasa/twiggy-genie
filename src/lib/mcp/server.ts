@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@/lib/db/client";
 import { baseToolDefs, toolErrorPayload, type ToolDef } from "./tools";
+import { groupToolDefs } from "./group-tools";
 
 const READ_ONLY_TOOLS = new Set([
   "search_restaurants",
@@ -10,12 +11,12 @@ const READ_ONLY_TOOLS = new Set([
   "get_order_history",
   "get_suggestions",
   "list_groups",
-  "get_group",
+  "get_group_order",
 ]);
 
 /** All tool definitions exposed over MCP and reused by the Genie agent. */
 export function allToolDefs(): ToolDef[] {
-  return [...baseToolDefs];
+  return [...baseToolDefs, ...groupToolDefs];
 }
 
 export const MCP_INSTRUCTIONS =

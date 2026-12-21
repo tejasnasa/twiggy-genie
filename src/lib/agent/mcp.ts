@@ -41,10 +41,14 @@ export async function connectMcp(url: string, token: string): Promise<McpAgentSe
  */
 export async function buildAgentTools(session: McpAgentSession): Promise<ToolSet> {
   const listed = await session.client.listTools();
-  session.toolNames = listed.tools.map((t) => t.name);
+  // Keep the agent's tool surface tight: group checkout and clear_cart are
+  // driven from the UI / REST, not by the conversational model.
+  const hidden = new Set(["clear_cart", "create_group_order", "get_group_order", "list_groups"]);
+  const visible = listed.tools.filter((t) => !hidden.has(t.name));
+  session.toolNames = visible.map((t) => t.name);
   const tools: ToolSet = {};
 
-  for (const t of listed.tools) {
+  for (const t of visible) {
     const inputSchema = (t.inputSchema ?? { type: "object", properties: {} }) as Parameters<typeof jsonSchema>[0];
     tools[t.name] = tool({
       description: t.description ?? `Twiggy tool: ${t.name}`,
