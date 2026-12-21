@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+:root {
+  --twiggy-bg: #0f0d0a;
+  --twiggy-surface: #1a1612;
+  --twiggy-accent: #ff6b2c;
+  --twiggy-text: #f7f1e8;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: var(--twiggy-bg);
+  color: var(--twiggy-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}

@@ -1,0 +1,10 @@
+import "dotenv/config";
+
+export default {
+  dialect: "postgresql",
+  schema: "./src/lib/db/schema.ts",
+  out: "./drizzle",
+  dbCredentials: {
+    url: process.env.DATABASE_URL ?? "postgres://localhost:5432/twiggy",
+  },
+};
