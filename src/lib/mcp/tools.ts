@@ -16,6 +16,7 @@ import {
   previewOrder,
   trackOrder,
 } from "@/lib/commerce/orders";
+import { getSuggestions } from "@/lib/commerce/suggestions";
 
 export type ToolContext = { db: Database; userId: string };
 
@@ -205,6 +206,20 @@ export const baseToolDefs: ToolDef[] = [
     },
     async handler(ctx, args) {
       return cancelOrder(ctx.db, ctx.userId, String(args.order_id ?? ""), args.reason as string | undefined);
+    },
+  },
+  {
+    name: "get_suggestions",
+    title: "Get food suggestions (time + weather)",
+    description:
+      "Get 3-6 food suggestions based on the current time of day in IST and local weather (Open-Meteo, falling back to time-only), already filtered in code for the user's diet, allergens, open restaurants and budget. " +
+      "Use when the user asks what to eat / wants ideas / seems undecided. Never auto-add or auto-order; suggest cards in text and only add an item if the user chooses it.",
+    shape: {
+      limit: optional(z.number().int().min(1).max(6).describe("Max suggestion cards; default 5")),
+    },
+    async handler(ctx, args) {
+      const limit = typeof args.limit === "number" ? args.limit : 5;
+      return getSuggestions(ctx.db, ctx.userId, { limit });
     },
   },
   {

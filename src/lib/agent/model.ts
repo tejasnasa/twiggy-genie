@@ -1,0 +1,252 @@
+import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { generateText, stepCountIs, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import type { Database } from "@/lib/db/client";
+import {
+  agentMaxOutputTokens,
+  agentMaxSteps,
+  agentTemperature,
+  getFallbackModelId,
+  getPrimaryModelId,
+  providerForModel,
+  type ProviderId,
+} from "./config";
+import {
+  BudgetExceededError,
+  ModelUnavailableError,
+  checkBudgetFromSummary,
+  estimateCostUsd,
+  getLedgerSummary,
+  recordAgentRun,
+  usageFromAiSdk,
+  type UsageNumbers,
+} from "./budget";
+
+export type ResolvedModel = {
+  provider: ProviderId;
+  modelId: string;
+  model: LanguageModel;
+  isDeepSeek: boolean;
+};
+
+/** DeepSeek thinking is explicitly disabled (temperature honoured, no reasoning tokens billed). */
+export const DEEPSEEK_THINKING_DISABLED = { deepseek: { thinking: { type: "disabled" } } } as const;
+
+export function resolveModel(modelId: string): ResolvedModel {
+  const provider = providerForModel(modelId);
+  if (provider === "deepseek") {
+    const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+    if (!apiKey) throw new ModelUnavailableError("deepseek", "DEEPSEEK_API_KEY is not configured");
+    const baseURL = process.env.DEEPSEEK_BASE_URL?.trim();
+    const ds = createDeepSeek({ apiKey, ...(baseURL ? { baseURL } : {}) });
+    return { provider, modelId, model: ds(modelId) as unknown as LanguageModel, isDeepSeek: true };
+  }
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) throw new ModelUnavailableError("openrouter", "OPENROUTER_API_KEY is not configured");
+  const or = createOpenRouter({ apiKey });
+  return { provider, modelId, model: or(modelId) as unknown as LanguageModel, isDeepSeek: false };
+}
+
+export type CandidateSelection = {
+  candidates: string[];
+  fallbackReason?: string;
+};
+
+export function candidateModelIds(opts: { modelId?: string; allowFallback?: boolean } = {}): CandidateSelection {
+  const primary = opts.modelId ?? getPrimaryModelId();
+  const candidates = [primary];
+  const fallback = getFallbackModelId();
+  if (opts.allowFallback !== false && fallback && !candidates.includes(fallback)) candidates.push(fallback);
+  return { candidates };
+}
+
+/**
+ * Pick the first usable model: provider key present AND provider budget remaining.
+ * Primary is DeepSeek direct; fallback is the OpenRouter slug.
+ */
+export async function selectModel(
+  db: Database,
+  opts: { modelId?: string; allowFallback?: boolean; now?: Date } = {},
+): Promise<{ resolved: ResolvedModel; usedFallback: boolean; primaryModelId: string }> {
+  const now = opts.now ?? new Date();
+  const { candidates } = candidateModelIds(opts);
+  const ledger = await getLedgerSummary(db, now);
+  let sawBudget = false;
+  let budgetProvider: ProviderId | undefined;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const modelId = candidates[i];
+    let resolved: ResolvedModel;
+    try {
+      resolved = resolveModel(modelId);
+    } catch (err) {
+      if (err instanceof ModelUnavailableError) continue;
+      throw err;
+    }
+    const check = checkBudgetFromSummary(ledger, resolved.provider);
+    if (!check.ok) {
+      sawBudget = true;
+      budgetProvider = resolved.provider;
+      continue;
+    }
+    return { resolved, usedFallback: i > 0, primaryModelId: candidates[0] };
+  }
+
+  if (sawBudget) {
+    throw new BudgetExceededError(
+      "BUDGET_EXCEEDED",
+      `The Genie demo LLM budget (${budgetProvider ?? "provider"}) has been reached. The guardrailed MCP tools still work with your own key-free calls.`,
+      budgetProvider,
+    );
+  }
+  throw new ModelUnavailableError(
+    "deepseek",
+    "Genie's language model is not configured on this server yet. Add DEEPSEEK_API_KEY (primary) and/or OPENROUTER_API_KEY (fallback) to the environment.",
+  );
+}
+
+export type RunKind = "web" | "eval" | "fallback" | "probe" | "helper";
+
+export type AgentTextOptions = {
+  db: Database;
+  userId: string | null;
+  conversationId?: string | null;
+  intentId?: number | null;
+  kind: RunKind;
+  system: string;
+  messages: ModelMessage[];
+  tools?: ToolSet;
+  maxSteps?: number;
+  maxOutputTokens?: number;
+  temperature?: number;
+  modelId?: string;
+  allowFallback?: boolean;
+  record?: boolean;
+  abortSignal?: AbortSignal;
+  now?: Date;
+  maxRetries?: number;
+};
+
+export type AgentTextResult = {
+  text: string;
+  steps: number;
+  toolCalls: string[];
+  usage: UsageNumbers;
+  model: string;
+  provider: ProviderId;
+  usedFallback: boolean;
+  latencyMs: number;
+  costUsd: number;
+  finishReason: string;
+};
+
+function toolCallNamesOf(steps: unknown): string[] {
+  const names: string[] = [];
+  for (const step of (steps as Array<{ toolCalls?: Array<Record<string, unknown>> }>) ?? []) {
+    for (const call of step.toolCalls ?? []) {
+      const name = (call.toolName ?? call.name ?? "tool") as string;
+      names.push(String(name));
+    }
+  }
+  return names;
+}
+
+/**
+ * Non-streaming agent loop used by evals and probes. Tries the primary model,
+ * then automatically falls back to the OpenRouter model on provider errors
+ * (after checking keys and hard budgets). Records every successful run.
+ */
+export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextResult> {
+  const now = opts.now ?? new Date();
+  const maxSteps = opts.maxSteps ?? agentMaxSteps();
+  const maxOut = opts.maxOutputTokens ?? agentMaxOutputTokens();
+  const temperature = opts.temperature ?? agentTemperature();
+  const { candidates } = candidateModelIds({ modelId: opts.modelId, allowFallback: opts.allowFallback });
+  const primaryModelId = candidates[0];
+
+  let lastError: unknown;
+  let sawBudget: BudgetExceededError | undefined;
+
+  for (const modelId of candidates) {
+    let resolved: ResolvedModel;
+    try {
+      resolved = resolveModel(modelId);
+    } catch (err) {
+      lastError = err;
+      continue;
+    }
+    const ledger = await getLedgerSummary(opts.db, now);
+    const check = checkBudgetFromSummary(ledger, resolved.provider);
+    if (!check.ok) {
+      sawBudget = new BudgetExceededError(
+        "BUDGET_EXCEEDED",
+        `LLM budget reached for ${resolved.provider} ($${check.spentUsd.toFixed(4)} of $${check.capUsd.toFixed(2)}).`,
+        resolved.provider,
+      );
+      lastError = sawBudget;
+      continue;
+    }
+
+    const started = Date.now();
+    try {
+      const result = await generateText({
+        model: resolved.model,
+        system: opts.system,
+        messages: opts.messages,
+        ...(opts.tools ? { tools: opts.tools } : {}),
+        stopWhen: stepCountIs(maxSteps),
+        temperature,
+        maxOutputTokens: maxOut,
+        ...(resolved.isDeepSeek ? { providerOptions: DEEPSEEK_THINKING_DISABLED } : {}),
+        maxRetries: opts.maxRetries ?? 1,
+        ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
+      });
+
+      const latencyMs = Date.now() - started;
+      const steps = result.steps ?? [];
+      const providerMetadata = (result as unknown as { providerMetadata?: unknown }).providerMetadata ?? steps.at(-1)?.providerMetadata;
+      const usage = usageFromAiSdk((result as unknown as { totalUsage?: unknown }).totalUsage ?? result.usage, providerMetadata);
+      const toolCalls = toolCallNamesOf(steps);
+      const finishedAt = new Date();
+      const costUsd = estimateCostUsd(resolved.modelId, usage, finishedAt);
+      const usedFallback = modelId !== primaryModelId;
+
+      if (opts.record !== false) {
+        await recordAgentRun(opts.db, {
+          userId: opts.userId,
+          conversationId: opts.conversationId ?? null,
+          intentId: opts.intentId ?? null,
+          provider: resolved.provider,
+          model: resolved.modelId,
+          kind: usedFallback ? "fallback" : opts.kind,
+          toolCalls: toolCalls.length,
+          usage,
+          costUsd,
+          latencyMs,
+          now: finishedAt,
+        });
+      }
+
+      return {
+        text: result.text,
+        steps: steps.length,
+        toolCalls,
+        usage,
+        model: resolved.modelId,
+        provider: resolved.provider,
+        usedFallback,
+        latencyMs,
+        costUsd,
+        finishReason: String(result.finishReason ?? "stop"),
+      };
+    } catch (err) {
+      lastError = err;
+      console.warn(`[agent] model ${modelId} failed, trying next candidate:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  if (sawBudget) throw sawBudget;
+  if (lastError instanceof ModelUnavailableError) throw lastError;
+  if (lastError instanceof BudgetExceededError) throw lastError;
+  throw lastError ?? new ModelUnavailableError("deepseek", "No language model is available.");
+}
