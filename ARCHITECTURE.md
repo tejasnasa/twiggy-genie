@@ -333,7 +333,7 @@ GitHub (public) ──push──> Vercel (Next.js)
 - Local default: PGlite at `.data/pglite` (zero setup).
 - Production: Postgres via `DATABASE_URL`; run `pnpm db:migrate && pnpm db:seed` once against it.
 - Vercel function duration: chat `maxDuration = 60`; MCP/JSON and SSE are designed for serverless (stateless MCP, SSE reconnect + polling fallback).
-- Keep-alive: `/api/health` for uptime checks and simulator warm-up.
+- Keep-alive: `/api/health` pings the database. Simulator transitions are computed lazily on reads and SSE polls, so no cron worker is needed for status progression.
 - Budget: provider caps + web daily cap + per-user rate limit; `agent_runs` is the source of truth. Eval routes never enabled publicly.
 - `EVAL_MODE`/`EVAL_SECRET` are local-only; `pnpm start:eval` sets both for a production build.
 
