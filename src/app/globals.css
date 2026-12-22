@@ -1,19 +1,171 @@
 @import "tailwindcss";
 
-:root {
-  --twiggy-bg: #0f0d0a;
-  --twiggy-surface: #1a1612;
-  --twiggy-accent: #ff6b2c;
-  --twiggy-text: #f7f1e8;
+@theme inline {
+  --color-paper: #f7f1e2;
+  --color-paper-deep: #ece1c8;
+  --color-ink: #14382c;
+  --color-ink-soft: #4d6559;
+  --color-marigold: #f0a61c;
+  --color-chilli: #c43f2c;
+  --color-pista: #dbe8c9;
+  --color-sky: #2f6f8f;
+
+  --font-display: var(--font-fraunces), "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-slip: 0.45rem;
+  --shadow-slip: 3px 3px 0 0 rgb(20 56 44 / 0.14);
+  --shadow-lift: 0 10px 30px -18px rgb(20 56 44 / 0.45);
 }
 
-html,
-body {
-  min-height: 100%;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-marigold);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
-body {
-  background: var(--twiggy-bg);
-  color: var(--twiggy-text);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+@layer components {
+  .slip {
+    @apply rounded-slip border-[1.5px] border-ink/80 bg-paper shadow-slip;
+  }
+
+  .slip-soft {
+    @apply rounded-slip border-[1.5px] border-ink/25 bg-paper;
+  }
+
+  .ticket {
+    @apply relative rounded-slip border-[1.5px] border-ink/80 bg-paper shadow-slip;
+    background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgb(20 56 44 / 0.035) 27px 28px);
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-marigold,
+  .btn-ghost,
+  .btn-outline,
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border-[1.5px] border-ink px-4 py-2 text-sm font-semibold leading-none transition-colors disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply bg-ink text-paper hover:bg-ink/90;
+  }
+
+  .btn-marigold {
+    @apply border-ink bg-marigold text-ink hover:bg-marigold/90;
+  }
+
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-ink hover:border-ink/25 hover:bg-ink/5;
+  }
+
+  .btn-outline {
+    @apply border-ink/35 bg-transparent text-ink hover:border-ink hover:bg-ink/5;
+  }
+
+  .btn-danger {
+    @apply border-chilli bg-transparent text-chilli hover:bg-chilli/10;
+  }
+
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs;
+  }
+
+  .field {
+    @apply w-full rounded-md border-[1.5px] border-ink/30 bg-white/55 px-3 py-2 text-[15px] text-ink placeholder:text-ink-soft/60 focus:border-ink focus:bg-white/80 focus:outline-none;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+
+  .chip,
+  .chip-marigold,
+  .chip-chilli,
+  .chip-pista {
+    @apply inline-flex items-center gap-1 rounded-full border border-ink/25 bg-paper px-2.5 py-0.5 text-xs font-medium text-ink;
+  }
+
+  .chip-marigold {
+    @apply border-marigold bg-marigold/20;
+  }
+
+  .chip-chilli {
+    @apply border-chilli/40 bg-chilli/10 text-chilli;
+  }
+
+  .chip-pista {
+    @apply border-ink/20 bg-pista;
+  }
+
+  .nav-link {
+    @apply rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink;
+  }
+
+  .nav-link-active {
+    @apply bg-ink text-paper hover:bg-ink hover:text-paper;
+  }
+
+  .chat-text {
+    @apply text-[15px] leading-relaxed;
+  }
+
+  .chat-text p + p {
+    @apply mt-2.5;
+  }
+
+  .chat-text ul,
+  .chat-text ol {
+    @apply my-2 space-y-1 pl-5;
+  }
+
+  .chat-text ul {
+    @apply list-disc;
+  }
+
+  .chat-text ol {
+    @apply list-decimal;
+  }
+
+  .chat-text strong {
+    @apply font-semibold;
+  }
+
+  .chat-text code {
+    @apply rounded border border-ink/15 bg-ink/5 px-1 py-0.5 font-sans text-[0.92em];
+  }
+
+  .scroll-slim {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(20 56 44 / 0.28) transparent;
+  }
 }

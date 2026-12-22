@@ -15,7 +15,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "smoke:mcp": "tsx scripts/smoke-mcp.ts",
     "probe": "tsx scripts/probe-providers.ts",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx evals/run.ts",
+    "start:eval": "node scripts/start-eval-server.mjs"
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.103",

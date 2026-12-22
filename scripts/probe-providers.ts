@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./env";
 import { generateText, jsonSchema, stepCountIs, tool } from "ai";
 import { openDb } from "../src/lib/db/client";
 import {

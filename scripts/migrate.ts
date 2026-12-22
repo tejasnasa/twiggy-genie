@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./env";
 import { openDb } from "../src/lib/db/client";
 
 const handle = await openDb();

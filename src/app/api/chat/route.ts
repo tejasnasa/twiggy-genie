@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { convertToModelMessages, stepCountIs, streamText, type ToolSet } from "ai";
 import { normalizeUiMessages } from "@/lib/agent/ui-messages";
 import { getDb } from "@/lib/db/client";
@@ -6,7 +6,7 @@ import { requireWebSession } from "@/lib/auth/session";
 import { issueApiToken, newId } from "@/lib/auth/service";
 import { AppError, errorResponse, readJson } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION } from "@/lib/agent/prompt";
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION, languageHint } from "@/lib/agent/prompt";
 import { buildAgentContext } from "@/lib/agent/context";
 import { buildAgentTools, connectMcp } from "@/lib/agent/mcp";
 import {
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     const session = await requireWebSession();
     const rl = rateLimit(`chat:${session.userId}`, 30, 60_000);
     if (!rl.ok) {
-      throw new AppError("RATE_LIMITED", `Too many messages â€” please wait ${rl.retryAfterSeconds}s and try again.`, 429);
+      throw new AppError("RATE_LIMITED", `Too many messages — please wait ${rl.retryAfterSeconds}s and try again.`, 429);
     }
 
     const body = (await readJson(req)) as Record<string, unknown>;
@@ -57,6 +57,7 @@ export async function POST(req: Request) {
       typeof body.conversationId === "string" && /^[A-Za-z0-9_-]{6,80}$/.test(body.conversationId)
         ? body.conversationId
         : newId("conv");
+    const language = body.language === "hinglish" ? "hinglish" : "english";
 
     const { db } = await getDb();
 
@@ -97,7 +98,7 @@ export async function POST(req: Request) {
 
       const result = streamText({
         model: selected.resolved.model,
-        system: `${SYSTEM_PROMPT}\n\n${contextBlock}`,
+        system: `${SYSTEM_PROMPT}\n\n${contextBlock}${languageHint(language) ? `\n\n${languageHint(language)}` : ""}`,
         messages: modelMessages,
         tools,
         stopWhen: stepCountIs(agentMaxSteps()),

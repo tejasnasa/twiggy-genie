@@ -127,10 +127,21 @@ export type AgentTextOptions = {
   maxRetries?: number;
 };
 
+export type ToolTraceEntry = {
+  name: string;
+  input: unknown;
+  output: unknown;
+  /** True when the tool returned a business error `{ ok: false }` or failed to run. */
+  isError: boolean;
+};
+
 export type AgentTextResult = {
   text: string;
   steps: number;
   toolCalls: string[];
+  toolTrace: ToolTraceEntry[];
+  /** Assistant/tool messages produced this turn, ready to append to the next turn's history. */
+  responseMessages: ModelMessage[];
   usage: UsageNumbers;
   model: string;
   provider: ProviderId;
@@ -149,6 +160,34 @@ function toolCallNamesOf(steps: unknown): string[] {
     }
   }
   return names;
+}
+
+function isToolErrorOutput(output: unknown): boolean {
+  if (!output || typeof output !== "object") return false;
+  const rec = output as { ok?: unknown; isError?: unknown };
+  return rec.ok === false || rec.isError === true;
+}
+
+function toolTraceOf(steps: unknown): ToolTraceEntry[] {
+  const out: ToolTraceEntry[] = [];
+  for (const step of (steps as Array<{ toolCalls?: Array<Record<string, unknown>>; toolResults?: Array<Record<string, unknown>> }>) ?? []) {
+    const calls = step.toolCalls ?? [];
+    const results = step.toolResults ?? [];
+    const count = Math.max(calls.length, results.length);
+    for (let i = 0; i < count; i++) {
+      const call = calls[i] ?? {};
+      const result = results[i];
+      const name = String(call.toolName ?? call.name ?? result?.toolName ?? "tool");
+      const input = call.input ?? result?.input ?? {};
+      if (!result) {
+        out.push({ name, input, output: undefined, isError: true });
+        continue;
+      }
+      const output = result.output ?? result.result;
+      out.push({ name, input, output, isError: isToolErrorOutput(output) });
+    }
+  }
+  return out;
 }
 
 /**
@@ -207,6 +246,13 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
       const providerMetadata = (result as unknown as { providerMetadata?: unknown }).providerMetadata ?? steps.at(-1)?.providerMetadata;
       const usage = usageFromAiSdk((result as unknown as { totalUsage?: unknown }).totalUsage ?? result.usage, providerMetadata);
       const toolCalls = toolCallNamesOf(steps);
+      const toolTrace = toolTraceOf(steps);
+      const rawResult = result as unknown as {
+        responseMessages?: ModelMessage[];
+        response?: { messages?: ModelMessage[] };
+      };
+      // AI SDK v7 exposes responseMessages at the top level; older versions nested them under response.messages.
+      const responseMessages = (rawResult.responseMessages ?? rawResult.response?.messages ?? []) as ModelMessage[];
       const finishedAt = new Date();
       const costUsd = estimateCostUsd(resolved.modelId, usage, finishedAt);
       const usedFallback = modelId !== primaryModelId;
@@ -231,6 +277,8 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
         text: result.text,
         steps: steps.length,
         toolCalls,
+        toolTrace,
+        responseMessages,
         usage,
         model: resolved.modelId,
         provider: resolved.provider,

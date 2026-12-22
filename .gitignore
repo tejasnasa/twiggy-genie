@@ -19,6 +19,7 @@ next-env.d.ts
 .env.*.local
 
 # logs / coverage / misc
+evals/.cache/
 coverage/
 *.log
 .DS_Store

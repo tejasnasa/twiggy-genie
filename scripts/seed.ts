@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./env";
 import fs from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
@@ -207,6 +207,59 @@ for (let n = 0; n < 2; n++) {
   });
   await db.insert(orderItems).values(
     usualDishes.map((d) => ({
+      id: `${orderId}_${d.id}`,
+      orderId,
+      dishId: d.id,
+      name: d.name,
+      pricePaise: d.pricePaise,
+      quantity: 1,
+      allergens: d.allergens,
+      vegType: d.vegType,
+    })),
+  );
+  await db.insert(orderEvents).values({
+    id: `${orderId}_ev`,
+    orderId,
+    status: "DELIVERED",
+    source: "seed",
+  });
+}
+
+// A third past order from a different kitchen, so "your usual" has a second
+// favourite and history looks realistic.
+{
+  const otherRestaurant = restaurantRows.find(
+    (r) => r.id !== demoRestaurant.id && dishRows.filter((d) => d.restaurantId === r.id).length >= 2,
+  )!;
+  const otherDishes = dishRows.filter((d) => d.restaurantId === otherRestaurant.id).slice(0, 2);
+  const placedAt = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000);
+  const orderId = "ord_demo_past_3";
+  const subtotal = otherDishes.reduce((s, d) => s + d.pricePaise, 0);
+  const tax = Math.round(subtotal * 0.05);
+  const delivery = subtotal >= 50000 ? 0 : 2000;
+  const total = subtotal + tax + delivery;
+  await db.insert(orders).values({
+    id: orderId,
+    userId: demoUserId,
+    restaurantId: otherRestaurant.id,
+    status: "DELIVERED",
+    subtotalPaise: subtotal,
+    taxPaise: tax,
+    deliveryFeePaise: delivery,
+    packagingFeePaise: 0,
+    discountPaise: 0,
+    totalPaise: total,
+    addressSnapshot: { label: "Home", line1: "12 MG Road", city: demoCity },
+    dietSnapshot: { diet: "nonveg", allergens: [] },
+    placedAt,
+    etaMinutes: 30,
+    acceptedAt: placedAt,
+    preparingAt: placedAt,
+    outForDeliveryAt: placedAt,
+    deliveredAt: placedAt,
+  });
+  await db.insert(orderItems).values(
+    otherDishes.map((d) => ({
       id: `${orderId}_${d.id}`,
       orderId,
       dishId: d.id,
