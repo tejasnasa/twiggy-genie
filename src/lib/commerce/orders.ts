@@ -109,6 +109,7 @@ export async function previewOrder(db: Database, userId: string, _note?: string)
     pricing,
     totalPaise: pricing.totalPaise,
     requiresHighValueConfirm: highValue,
+    highValuePromptedAt: highValue ? new Date() : null,
     status: "ACTIVE",
     expiresAt,
   });
@@ -252,30 +253,29 @@ export async function placeOrder(
   }
 
   const needsHighValue = conf.requiresHighValueConfirm || requiresHighValueConfirmation(pricing.totalPaise);
-  if (needsHighValue) {
-    // Code-enforced two-step gate: the first high-value place attempt (whether or
-    // not the caller pre-set confirm_high_value) is always rejected and records
-    // that the second confirmation was requested. Only a subsequent call with
-    // confirm_high_value=true is accepted.
-    if (opts.confirmHighValue !== true || !conf.highValuePromptedAt) {
-      if (!conf.highValuePromptedAt) {
-        await db
-          .update(orderConfirmations)
-          .set({ highValuePromptedAt: now })
-          .where(eq(orderConfirmations.id, conf.id));
-      }
-      const msg =
-        opts.confirmHighValue === true && !conf.highValuePromptedAt
-          ? `This order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, above ₹2,000, and still needs a second explicit confirmation. Do NOT place it yet: show this exact total and ask the user to confirm the amount above ₹2,000 again. Only after the user replies yes a second time, call place_order again with confirm_high_value=true and the same confirmation_id.`
-          : `This order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, which is above ₹2,000. Ask the user again to explicitly confirm this total. Only if they agree, call place_order again with confirm_high_value=true and the same confirmation_id.`;
-      throw new AppError("HIGH_VALUE_CONFIRMATION_REQUIRED", msg, 409, {
+  if (needsHighValue && opts.confirmHighValue !== true) {
+    // Code-enforced high-value gate: placement requires the explicit
+    // confirm_high_value=true flag on top of the confirmation token. The agent
+    // must ask the user for a second explicit confirmation of the amount before
+    // sending that flag.
+    if (!conf.highValuePromptedAt) {
+      await db
+        .update(orderConfirmations)
+        .set({ highValuePromptedAt: now })
+        .where(eq(orderConfirmations.id, conf.id));
+    }
+    throw new AppError(
+      "HIGH_VALUE_CONFIRMATION_REQUIRED",
+      `This order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, which is above ₹2,000. Ask the user again to explicitly confirm this total. Only if they agree, call place_order again with confirm_high_value=true and the same confirmation_id.`,
+      409,
+      {
         total_paise: pricing.totalPaise,
         total: paiseToRupees(pricing.totalPaise),
         requires_high_value_confirmation: true,
         second_confirmation_required: true,
         confirmation_id: conf.id,
-      });
-    }
+      },
+    );
   }
 
   const lines = await cartLinesFromSnapshot(snap.lines);

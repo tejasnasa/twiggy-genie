@@ -243,10 +243,9 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
         ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
       });
 
-      const latencyMs = Date.now() - started;
       const steps = result.steps ?? [];
       const providerMetadata = (result as unknown as { providerMetadata?: unknown }).providerMetadata ?? steps.at(-1)?.providerMetadata;
-      const usage = usageFromAiSdk((result as unknown as { totalUsage?: unknown }).totalUsage ?? result.usage, providerMetadata);
+      let usage = usageFromAiSdk((result as unknown as { totalUsage?: unknown }).totalUsage ?? result.usage, providerMetadata);
       const toolCalls = toolCallNamesOf(steps);
       const toolTrace = toolTraceOf(steps);
       const rawResult = result as unknown as {
@@ -254,7 +253,55 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
         response?: { messages?: ModelMessage[] };
       };
       // AI SDK v7 exposes responseMessages at the top level; older versions nested them under response.messages.
-      const responseMessages = (rawResult.responseMessages ?? rawResult.response?.messages ?? []) as ModelMessage[];
+      let responseMessages = (rawResult.responseMessages ?? rawResult.response?.messages ?? []) as ModelMessage[];
+      let finalText = result.text;
+      let finishReason = String(result.finishReason ?? "stop");
+      let stepCount = steps.length;
+
+      // Safety net: if the model exhausts the tool-step budget without writing a
+      // reply, make one tool-free completion so users never see an empty answer.
+      if (!finalText.trim()) {
+        const nudge: ModelMessage = {
+          role: "user",
+          content:
+            "[System note: the tool-step limit was reached. Do not call any tools. Based on the tool results above, reply to the user now with an honest, concise message. If no safe option fits all constraints, say so plainly and offer the closest safe option or ask a focused question.]",
+        };
+        const answer = await generateText({
+          model: resolved.model,
+          system: opts.system,
+          messages: [...opts.messages, ...responseMessages, nudge],
+          temperature,
+          maxOutputTokens: maxOut,
+          providerOptions: resolved.isDeepSeek ? DEEPSEEK_THINKING_DISABLED : OPENROUTER_REASONING_DISABLED,
+          maxRetries: 0,
+          ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
+        });
+        const answerSteps = answer.steps ?? [];
+        const answerMeta =
+          (answer as unknown as { providerMetadata?: unknown }).providerMetadata ?? answerSteps.at(-1)?.providerMetadata;
+        const answerUsage = usageFromAiSdk(
+          (answer as unknown as { totalUsage?: unknown }).totalUsage ?? answer.usage,
+          answerMeta,
+        );
+        usage = {
+          inputTokens: usage.inputTokens + answerUsage.inputTokens,
+          cacheHitTokens: usage.cacheHitTokens + answerUsage.cacheHitTokens,
+          outputTokens: usage.outputTokens + answerUsage.outputTokens,
+        };
+        finalText = answer.text.trim()
+          ? answer.text
+          : "I couldn't find a safe option that fits all your constraints. Please adjust the budget or preferences and I'll try again.";
+        const rawAnswer = answer as unknown as {
+          responseMessages?: ModelMessage[];
+          response?: { messages?: ModelMessage[] };
+        };
+        const answerMessages = (rawAnswer.responseMessages ?? rawAnswer.response?.messages ?? []) as ModelMessage[];
+        responseMessages = [...responseMessages, ...answerMessages];
+        finishReason = String(answer.finishReason ?? "stop");
+        stepCount += Math.max(1, answerSteps.length);
+      }
+
+      const latencyMs = Date.now() - started;
       const finishedAt = new Date();
       const costUsd = estimateCostUsd(resolved.modelId, usage, finishedAt);
       const usedFallback = modelId !== primaryModelId;
@@ -276,8 +323,8 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
       }
 
       return {
-        text: result.text,
-        steps: steps.length,
+        text: finalText,
+        steps: stepCount,
         toolCalls,
         toolTrace,
         responseMessages,
@@ -287,7 +334,7 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
         usedFallback,
         latencyMs,
         costUsd,
-        finishReason: String(result.finishReason ?? "stop"),
+        finishReason,
       };
     } catch (err) {
       lastError = err;

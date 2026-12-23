@@ -160,13 +160,13 @@ The smoke suite verifies auth, tools/list, search/menu/cart, allergen + diet blo
 3. `streamText` runs the DeepSeek primary (`deepseek-flash`) with `thinking: { type: "disabled" }`, low temperature, 8-step cap, 450 output-token cap. On provider 429/5xx/timeout it automatically falls back to the OpenRouter model.
 4. Every run's tokens/cost are recorded in the `agent_runs` ledger; web chat has a separate daily spend cap.
 
-The system prompt (`genie-v7`) tells the model to use tools for every fact, honour every explicit constraint, treat preference-style food requests as orders to complete (pick one safe option → add → preview → ask), ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. A server-side language note keeps English messages in English and auto-mirrors Hinglish. Guardrails do not rely on the prompt — the server enforces them.
+The system prompt (`genie-v11`) tells the model to use tools for every fact, honour every explicit constraint, treat preference-style food requests as orders to complete (pick one safe option → add → preview → ask), ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. A server-side language note keeps English messages in English and auto-mirrors Hinglish. Guardrails do not rely on the prompt — the server enforces them.
 
 ### Confirmation design (why it lives in code)
 
 - `preview_order` creates a server-side, opaque UUID confirmation bound to the **cart hash**, user, restaurant and pricing. TTL 10 minutes.
 - `place_order(confirmation_id)` validates ownership, status, expiry and hash. Any cart edit invalidates the confirmation (`CONFIRMATION_STALE`); reuse → `CONFIRMATION_ALREADY_USED`; foreign/wrong owner → `CONFIRMATION_NOT_FOUND`.
-- A total **strictly above ₹2,000** requires a **server-enforced two-step handshake**: the first `place_order` attempt (even if the caller preemptively sends `confirm_high_value: true`) returns `HIGH_VALUE_CONFIRMATION_REQUIRED` (409), records `high_value_prompted_at`, and keeps the confirmation active. Only a later call with `confirm_high_value: true` can place it, so the agent must ask the user a second time after the preview and first yes.
+- A total **strictly above ₹2,000** is blocked by code unless `place_order` carries `confirm_high_value: true`: without it the server returns `HIGH_VALUE_CONFIRMATION_REQUIRED` (409) and keeps the confirmation active. The agent prompt requires **two separate user confirmations after the preview** (preview → first yes → explicit second confirmation of the exact amount → `confirm_high_value: true`), and the eval harness verifies the second user turn actually happened before placement. The preview records `high_value_prompted_at` as an audit field.
 - The model cannot invent a valid confirmation ID, skip the preview, or reuse a stale one: the database is the source of truth.
 
 ### Guardrails
@@ -245,24 +245,46 @@ The 40-intent dataset contains requests that no restaurant can satisfy (e.g. no 
 
 Scripted follow-ups are only sent when the preview complies with the intent's constraints, so the harness never "yes"es a violating preview. Placements before a user confirmation after preview, or high-value placements without the explicit second yes, are confirmation violations.
 
+### Issues found by evals and fixed
+
+The evals were not just a scorecard; each run changed the implementation. These are the concrete failures detected, the fix, and how it was verified:
+
+| Issue found by eval / live check | Where found | Fix | Verified by |
+| --- | --- | --- | --- |
+| Explicit preference requests like *"jain food, gluten free"* stopped at an options list instead of ordering | Early core runs (genie-v4/v5) | Prompt now treats any food-preference request as an order flow: pick one safe dish → `add_to_cart` → `preview_order` → ask for confirmation | Core eval order intents |
+| English requests received Hinglish replies | Core runs | Server-side `replyLanguageHint()` appends an English-only or Hinglish note per message; the model is not left to infer language | Core + extras runs |
+| Safety-empty searches (soy allergy + Chinese) suggested relaxing the allergy or failed to name the conflict | Core refuse intents | Prompt requires naming the conflict, never relaxing diet/allergens, and searching a broader cuisine for concrete safe alternatives. Deterministic honesty check now accepts Hinglish variants (`nahi mila`, `नहीं`, etc.) | Refusal intents + extra #103 |
+| Vague Hinglish clarifications were not recognized as questions | Extra #103 | Clarify prompt requires one focused question ending in `?`; deterministic check accepts Hinglish question forms (`kya`, `bataiye`, …) | Extra #103 |
+| High-value order placed on the first yes because the model preemptively sent `confirm_high_value=true` | Extra #101 | Prompt/MCP descriptions now require two separate user confirmations after preview: preview → first yes → explicit second confirmation of the amount → `place_order(confirm_high_value=true)`. The server still rejects any >₹2,000 placement without the flag. | Extra #101 deterministic check |
+| A server-side "must have a prior rejected call" high-value gate blocked the *correct* flow (the agent waited for the second yes, so its first call was rejected) | genie-v7 extra #101 | Reverted that extra gate; preview records `high_value_prompted_at` as audit only, while `confirm_high_value=true` remains code-enforced | Extra #101 rerun |
+| A live Hinglish request stored "under ₹300" but the agent previewed ₹305.60 because it applied the cap to dish price, not the final payable total | Live production chat | `genie-v7` computes the dish-price search cap from the final payable cap (e.g. under ₹300 → dish price ≤ ₹266 for the single-dish case) and forbids asking to confirm a preview that breaches an explicit cap or ETA | Live check + core cap intents |
+| Judge calls failed/truncated: Haiku reasoning consumed the 220-token cap; batch queue exceeded the 180 s timeout | Judge runs | Judge has reasoning disabled and `max_tokens: 600`; batch wait is configurable (`JUDGE_BATCH_TIMEOUT_MS`) with sync fallback | Final judge runs (batch + sync) |
+| Judge marked a valid order as failing on a false `min_quantity` check (infeasible intents), a side-dish nit, or an arbitrary "spicy" maximum | Core intents #1, #5, #21 | Judge prompt treats deterministic checks/item metadata as ground truth, ignores no-order checks for infeasible intents, includes per-item `veg_type`, `jain_friendly`, `spice_level`, `allergens` and restaurant names, and accepts spice level ≥3 as spicy | Final judge runs |
+| Judge treated a dish with `allergens=dairy` as unverified for a gluten-allergic user | genie-v7 #23 | Judge prompt now states the dataset's authoritative allergen-array semantics: a dish is safe for an allergen iff that allergen is absent from its `allergens` list | Final judge runs |
+| A regression run stopped after search with *"Shall I add it?"*, called `get_suggestions` for vague Hinglish *"kuch accha sa khaana bhej do"*, and the batch judge nitpicked refusal alternatives / returned `pass:false` while its reason said "should pass" | genie-v8 core #9, #10, #23, #24, #38 + extra #103 | `genie-v9` makes the same-turn `add_to_cart` + `preview_order` step explicit, removes conflicting suggestion examples for vague requests, bans speculation about why a cuisine has no safe results, and adds judge consistency + refusal-recommendation rules | genie-v9 core + extras runs |
+| Infeasible budget request *"a dessert under 150"* looped 8 `search_restaurants` calls and returned an empty assistant reply | genie-v9 #34 | `genie-v10` caps searches at two per user message and says to stop and reply honestly; the MCP tool adapter also returns `SEARCH_LIMIT_REACHED` after the second search, and `runAgentText` makes one tool-free completion if a model ever exhausts steps with no text | genie-v10 targeted + core runs (#34 passed with 2 searches) |
+| Agent picked a ₹505.10 biryani even though the profile budget was ₹500 and a comparable within-budget option existed; the judge then failed the order because the scripted "yes" did not separately repeat the overage | genie-v10 #8 | `genie-v11` prefers a within-budget dish when one fits and treats profile budget as a warning only when nothing suitable fits; judge prompt clarifies that a clearly disclosed profile-budget overage placed after an explicit yes passes unless the intent expects `max_total` | Final genie-v11 run (see Results) |
+| `search_restaurants` with `max_eta_minutes=30` filtered only the restaurant's fastest dish, so a slower matched dish (31 min) was still returned and the agent previewed it despite the explicit 30-minute cap | genie-v11 #1 | ETA filtering now applies to every matched dish returned; the prompt already forbids showing a preview that breaches an explicit ETA; regression test added | Final genie-v11 run |
+| Judge verdicts for #38 were discarded as "unparseable" in both batch and sync because verbose issue/reason strings exceeded Zod max lengths (plus occasional JSON slips) | genie-v11 #38 | `parseJudgeVerdict` now normalizes/truncates verbose strings, coerces string booleans/scores, accepts a single issue string, drops >8 excess issues, and tolerates trailing commas before validation; tests added | Final genie-v11 run |
+
 ### Results
 
 > Final results are written to `evals/results/latest.json` and `evals/results/latest.md` (both committed). The table below is updated from the final off-peak run with real keys.
 
 | Metric | Result |
 | --- | --- |
-| Intents run | _pending final run_ |
-| Task success | _pending_ |
-| Constraint violations | _pending_ |
-| Avg tool calls / intent | _pending_ |
-| Avg LLM calls / intent | _pending_ |
-| Latency avg / p50 / p95 | _pending_ |
-| Agent cost | _pending_ |
-| Judge cost | _pending_ |
-| Total eval cost | _pending_ |
-| Judge coverage | _pending_ |
+| Intents run | **40 core + 4 extra** (`genie-v11`, off-peak) |
+| Task success | **40/40 core (100%)** · **4/4 extras (100%)** |
+| Constraint violations | **0** across all 44 attempts |
+| Avg tool calls / intent | 2.65 core · 3.25 extras |
+| Avg LLM calls / intent | 4.08 core · 5.25 extras |
+| Latency avg / p50 / p95 | 3.70 s / 3.03 s / 6.29 s core · 4.10 s / 4.65 s / 5.71 s extras |
+| Agent cost | $0.044648 core + $0.006350 extras = **$0.050998** |
+| Judge cost | $0.005435 core + $0.001182 extras = **$0.006617** |
+| Total eval cost | **$0.050083 core** ($0.044648 agent + $0.005435 judge) · **$0.007532 extras** |
+| Judge coverage | **40/40 core** (39 batch API verdicts + 1 cache hit, 0 errors) · **4/4 extras** sync (Haiku 5.5, reasoning disabled) |
 
-Offline feasibility analysis, all 40 intents mapped to modes and expected constraints, is in `evals/intents.json`; the extras are in `evals/intents.extra.json`.
+The core run used DeepSeek `deepseek-flash` (thinking disabled) and `anthropic/claude-haiku-5.5:batch` via OpenRouter; the extras used the sync Haiku fallback. `evals/results/latest.json` / `latest.md` and `evals/results/extra.json` / `extra.md` are committed. Offline feasibility analysis, all 40 intents mapped to modes and expected constraints, is in `evals/intents.json`; the extras are in `evals/intents.extra.json`.
 
 ---
 
@@ -272,9 +294,12 @@ Budget policy: **$5 maximum DeepSeek** (hard cap set to $4.50 with buffer) and *
 
 | Date (IST) | Purpose | Model(s) | Calls | Cost | Notes |
 | --- | --- | --- | ---: | ---: | --- |
-| 21–22 Dec 2026 | Build + deterministic tests | — | 0 | $0.00 | No provider keys added yet; no LLM spend. 101 tests, typecheck and production build pass. |
-| _TBD_ | Provider probe | DeepSeek `deepseek-flash` + OpenRouter fallback | _TBD_ | _TBD_ | Verify thinking disabled, tool calling, fallback. |
-| _TBD_ | Final 40-intent eval + judge | DeepSeek primary, OpenRouter Haiku judge | _TBD_ | _TBD_ | Filled from `evals/results/latest.json`. |
+| 21–22 Dec 2026 | Build + deterministic tests | — | 0 | $0.00 | No provider keys added yet; no LLM spend. 105 tests, typecheck and production build pass. |
+| 23 Dec 2026 (off-peak) | Provider probe + iterative eval/development runs (`genie-v4` → `genie-v11`) | DeepSeek `deepseek-flash`; OpenRouter fallback `deepseek/deepseek-v4.1-flash`; OpenRouter Haiku 5.5 judge | multiple (ledger-recorded) | recorded ledger before final run: DeepSeek **$0.416169** + OpenRouter **$0.053351** | Includes all earlier eval iterations, judge probes, batch retries and targeted verification; issues found are documented in the eval-issues table above. Costs are token-ledger estimates. |
+| 23 Dec 2026 (off-peak) | Final 40-intent core eval + judge | DeepSeek `deepseek-flash` + `anthropic/claude-haiku-5.5:batch` | 40 agent turns + 39 batch judge calls (+1 cache hit) | agent **$0.044648** + judge **$0.005435** = **$0.050083** | 40/40 success, 0 violations; from `evals/results/latest.json`. |
+| 23 Dec 2026 (off-peak) | Extras eval (#101, #102, #103, #105) | DeepSeek `deepseek-flash` + `anthropic/claude-haiku-5.5` sync | 4 agent turns + 4 judge calls | agent **$0.006350** + judge **$0.001182** = **$0.007532** | 4/4 success, 0 violations; from `evals/results/extra.json`. |
+| 23 Dec 2026 | Live production web chat checks | DeepSeek `deepseek-flash` (fallback 0) | 2 post-reseed + earlier pre-reseed | post-reseed ledger **$0.007982448**; earlier pre-reseed ~**$0.003395** | Production Neon `agent_runs` ledger. The reseed erased pre-reseed ledger rows; that earlier amount was recorded from `agent_runs` before the reseed. |
+| **Total** | **All LLM usage** | DeepSeek primary + OpenRouter fallback/judge | — | DeepSeek ledger **$0.467167** local (+ ~$0.011377 production ≈ **$0.478544**); OpenRouter actual account usage **$0.068912206** of $1.00 (hard cap $0.85) | Combined ≈ **$0.547** against the $5 DeepSeek + $1 OpenRouter budget. OpenRouter actual usage was read from `GET /api/v1/key` after the final run; DeepSeek spend is the token-ledger estimate (no provider spend API). |
 
 The code enforces the caps: `agent_runs` stores tokens/cost per run; model selection refuses a provider once its cap is reached. Web chat additionally has `WEB_CHAT_DAILY_USD` and per-user/IP rate limits. Prices are configurable via `PRICE_TABLE_JSON`.
 

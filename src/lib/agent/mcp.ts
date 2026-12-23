@@ -47,6 +47,7 @@ export async function buildAgentTools(session: McpAgentSession): Promise<ToolSet
   const visible = listed.tools.filter((t) => !hidden.has(t.name));
   session.toolNames = visible.map((t) => t.name);
   const tools: ToolSet = {};
+  let searchCalls = 0;
 
   for (const t of visible) {
     const inputSchema = (t.inputSchema ?? { type: "object", properties: {} }) as Parameters<typeof jsonSchema>[0];
@@ -54,6 +55,19 @@ export async function buildAgentTools(session: McpAgentSession): Promise<ToolSet
       description: t.description ?? `Twiggy tool: ${t.name}`,
       inputSchema: jsonSchema(inputSchema),
       execute: async (input: unknown) => {
+        if (t.name === "search_restaurants") {
+          searchCalls += 1;
+          if (searchCalls > 2) {
+            return {
+              ok: false,
+              error: {
+                code: "SEARCH_LIMIT_REACHED",
+                message:
+                  "You already called search_restaurants twice for this message. Stop searching and reply to the user now using the results you have: state plainly what cannot be satisfied and offer the closest safe option or ask a question.",
+              },
+            };
+          }
+        }
         try {
           const res = await session.client.callTool(
             { name: t.name, arguments: (input ?? {}) as Record<string, unknown> },

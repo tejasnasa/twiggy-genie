@@ -296,24 +296,11 @@ export function GroupRoom({ initial, me }: { initial: GroupView; me: { name: str
     setBusy("place");
     setError(null);
     try {
-      // Server-enforced two-step handshake for >₹2,000 group orders. The
-      // checkbox above is the host's explicit second confirmation.
-      let order: OrderDTO | null = null;
-      if (high) {
-        try {
-          order = await apiPost<OrderDTO>(`/api/group/${encodedCode}/place`, {
-            confirmation_id: preview.confirmation_id,
-          });
-        } catch (err) {
-          if (!(err instanceof ApiRequestError && err.code === "HIGH_VALUE_CONFIRMATION_REQUIRED")) throw err;
-        }
-      }
-      if (!order) {
-        order = await apiPost<OrderDTO>(`/api/group/${encodedCode}/place`, {
-          confirmation_id: preview.confirmation_id,
-          ...(high ? { confirm_high_value: true } : {}),
-        });
-      }
+      // The checkbox above is the host's explicit second confirmation for >₹2,000.
+      const order = await apiPost<OrderDTO>(`/api/group/${encodedCode}/place`, {
+        confirmation_id: preview.confirmation_id,
+        ...(high ? { confirm_high_value: true } : {}),
+      });
       setGroup((prev) => ({ ...prev, status: "ORDERED", order_id: order.order_id }));
       router.push(`/orders/${encodeURIComponent(order.order_id)}`);
     } catch (err) {

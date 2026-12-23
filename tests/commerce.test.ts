@@ -99,6 +99,13 @@ describe("catalog search + menu", () => {
 
     const impossibleEta = await searchRestaurants(h.db, h.userIds.a, { max_eta_minutes: 1 });
     expect(impossibleEta.results).toHaveLength(0);
+
+    const eta30 = await searchRestaurants(h.db, h.userIds.a, { max_eta_minutes: 30 });
+    expect(eta30.results.length).toBeGreaterThan(0);
+    for (const r of eta30.results) {
+      expect(r.eta_minutes).toBeLessThanOrEqual(30);
+      expect(r.matched_dishes.every((d) => d.eta_minutes <= 30)).toBe(true);
+    }
   });
 
   it("strips control chars and labels prompt-injection text as untrusted data", async () => {
@@ -314,7 +321,7 @@ describe("preview + place order", () => {
     expect(after[0].totalPaise).toBe(201600);
   });
 
-  it("rejects a preemptive confirm_high_value=true until a high-value prompt was recorded", async () => {
+  it("records the high-value warning in the preview and places with explicit confirm_high_value", async () => {
     const { userId } = await (
       await import("@/lib/auth/service")
     ).createUserWithProfile(h.db, {
@@ -325,23 +332,14 @@ describe("preview + place order", () => {
     const preview = await previewOrder(h.db, userId);
     expect(preview.pricing.totalPaise).toBe(201600);
     expect(preview.flags.requires_high_value_confirmation).toBe(true);
-
-    // A first attempt that preemptively passes confirm_high_value=true is rejected
-    // and records the prompt gate instead of placing the order.
-    await expectCode(
-      placeOrder(h.db, userId, preview.confirmation_id, { confirmHighValue: true }),
-      "HIGH_VALUE_CONFIRMATION_REQUIRED",
-    );
-    const before = await h.db.select().from(orders).where(eq(orders.userId, userId));
-    expect(before).toHaveLength(0);
     const [conf] = await h.db
       .select()
       .from(orderConfirmations)
       .where(eq(orderConfirmations.id, preview.confirmation_id));
-    expect(conf.status).toBe("ACTIVE");
     expect(conf.highValuePromptedAt).not.toBeNull();
 
-    // Only after the recorded prompt gate may a later explicit confirmation place it.
+    // The explicit confirmation flag is required (covered above) and is accepted
+    // directly after the preview when the agent has collected the second yes.
     const placed = await placeOrder(h.db, userId, preview.confirmation_id, { confirmHighValue: true });
     expect(placed.pricing.totalPaise).toBe(201600);
   });

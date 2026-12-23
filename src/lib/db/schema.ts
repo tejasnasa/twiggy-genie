@@ -202,8 +202,7 @@ export const orderConfirmations = pgTable(
     pricing: jsonb("pricing").$type<PricingBreakdown>().notNull(),
     totalPaise: integer("total_paise").notNull(),
     requiresHighValueConfirm: boolean("requires_high_value_confirm").default(false).notNull(),
-    // Server-side gate: set on the first high-value place attempt; a later
-    // confirm_high_value=true call is only accepted after this was recorded.
+    // Audit: when the high-value warning (>₹2,000) was included in the preview.
     highValuePromptedAt: timestamp("high_value_prompted_at", { withTimezone: true }),
     status: text("status").notNull().default("ACTIVE"), // ACTIVE | USED | EXPIRED | INVALIDATED
     createdAt: now(),

@@ -248,6 +248,14 @@ export async function searchRestaurants(db: Database, userId: string, filters: S
 
     const distKm = haversineKm(location, { lat: r.lat, lng: r.lng });
     const travel = travelMinutes(distKm);
+    const dishEta = (d: Dish) =>
+      computeEtaMinutes({ prepMinutes: d.prepMinutes, from: location, to: { lat: r.lat, lng: r.lng } }).etaMinutes;
+    if (maxEta !== undefined) {
+      // The ETA filter must apply to each returned dish too, not only to the
+      // restaurant's fastest dish, or the model can pick a slower matched dish.
+      candidates = candidates.filter((d) => dishEta(d) <= maxEta);
+      if (candidates.length === 0) continue;
+    }
     const fastestPrep = Math.min(...candidates.map((d) => d.prepMinutes));
     const eta = computeEtaMinutes({ prepMinutes: fastestPrep, from: location, to: { lat: r.lat, lng: r.lng } }).etaMinutes;
     if (maxEta !== undefined && eta > maxEta) continue;
@@ -257,7 +265,7 @@ export async function searchRestaurants(db: Database, userId: string, filters: S
       .slice(0, 5)
       .map((d) => ({
         ...dishToDTO(d),
-        eta_minutes: computeEtaMinutes({ prepMinutes: d.prepMinutes, from: location, to: { lat: r.lat, lng: r.lng } }).etaMinutes,
+        eta_minutes: dishEta(d),
       }));
 
     results.push({

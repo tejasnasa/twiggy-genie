@@ -788,8 +788,29 @@ describe("judge verdict parsing + cache", () => {
     expect(parseJudgeVerdict("")).toBeNull();
     expect(parseJudgeVerdict(null)).toBeNull();
     expect(parseJudgeVerdict('{"score":1}')).toBeNull();
-    expect(parseJudgeVerdict('{"pass":"yes","score":1,"issues":[],"reason":"x"}')).toBeNull();
+    expect(parseJudgeVerdict('{"pass":"maybe","score":1,"issues":[],"reason":"x"}')).toBeNull();
     expect(parseJudgeVerdict('{"pass":true,"score":0.5,"issues":["a"],"reason":"ok"} trailing {bad')).not.toBeNull();
+  });
+
+  it("normalizes verbose or slightly off-schema judge JSON instead of discarding it", () => {
+    const longIssue = "x".repeat(500);
+    const longReason = "y".repeat(900);
+    const verbose = parseJudgeVerdict(
+      `{"pass":"yes","score":"1","issues":["${longIssue}", "${longIssue}"], "reason":"${longReason}",}`,
+    );
+    expect(verbose?.pass).toBe(true);
+    expect(verbose?.score).toBe(1);
+    expect(verbose?.issues).toHaveLength(2);
+    expect(verbose?.issues.every((s) => s.length <= 200)).toBe(true);
+    expect(verbose?.reason.length).toBeLessThanOrEqual(300);
+
+    const many = parseJudgeVerdict(
+      JSON.stringify({ pass: false, score: 0.4, issues: Array.from({ length: 12 }, (_, i) => `issue ${i}`), reason: "bad" }),
+    );
+    expect(many?.issues).toHaveLength(8);
+
+    const single = parseJudgeVerdict('{"pass":false,"score":0.1,"issues":"one problem","reason":"no"}');
+    expect(single?.issues).toEqual(["one problem"]);
   });
 
   it("loads only valid cache entries", () => {
