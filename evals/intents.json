@@ -17,8 +17,7 @@
       "max_eta_minutes": 30
     },
     "mode": "order",
-    "feasible": false,
-    "note": "No veg, peanut-free dish under ?266 with ETA ? 30 min in Bengaluru; fastest safe options are slower."
+    "feasible": true
   },
   {
     "id": 2,

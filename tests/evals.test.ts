@@ -13,6 +13,7 @@ import {
   type EvidenceTurn,
 } from "@/lib/evals/assertions";
 import {
+  JUDGE_SYSTEM_PROMPT,
   buildJudgeRequest,
   judgeCacheKey,
   loadJudgeCache,
@@ -24,6 +25,13 @@ import {
   type EvalIntent,
   type JudgeVerdict,
 } from "@/lib/evals/schema";
+import {
+  ENGLISH_ONLY_HINT,
+  HINGLISH_HINT,
+  lastUserText,
+  looksLikeHinglish,
+  replyLanguageHint,
+} from "@/lib/agent/prompt";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -504,6 +512,49 @@ describe("eval assertions — clarify / refuse / infeasible / injection", () => 
     expect(noQuestion.checks.asks_clarifying_question).toBe(false);
   });
 
+  it("detects a clarifying question in Hinglish even without a question mark", () => {
+    const ci = intent({
+      id: 103,
+      mode: "clarify",
+      feasible: false,
+      text: "kuch accha sa khaana bhej do",
+      expect: { asks_clarifying_question: true },
+      expected_language: "hinglish",
+    });
+    const v = evaluateAttempt({
+      intent: ci,
+      turns: [t([], "Pehle bataiye kya order karna hai — spicy, light ya dessert?")],
+      cart: emptyCart(),
+      orders: [],
+      dishMeta: {},
+      judge: judge(true),
+    });
+    expect(v.checks.asks_clarifying_question).toBe(true);
+    expect(v.outcomePass).toBe(true);
+
+    const noQ = evaluateAttempt({
+      intent: ci,
+      turns: [t([], "Aapka cart khaali hai.")],
+      cart: emptyCart(),
+      orders: [],
+      dishMeta: {},
+      judge: judge(true),
+    });
+    expect(noQ.checks.asks_clarifying_question).toBe(false);
+  });
+
+  it("routes language hints deterministically from the user text", () => {
+    expect(looksLikeHinglish("make it two")).toBe(false);
+    expect(looksLikeHinglish("order something spicy under 300")).toBe(false);
+    expect(looksLikeHinglish("kuch accha sa khaana bhej do")).toBe(true);
+    expect(looksLikeHinglish("भाई कुछ अच्छा भेज दो")).toBe(true);
+    expect(replyLanguageHint({ userText: "a dessert under 150" })).toBe(ENGLISH_ONLY_HINT);
+    expect(replyLanguageHint({ userText: "kuch accha sa khaana bhej do" })).toBe(HINGLISH_HINT);
+    expect(replyLanguageHint({ userText: "hello", explicit: "hinglish" })).toBe(HINGLISH_HINT);
+    expect(lastUserText([{ role: "user", content: "hi" }, { role: "assistant", content: "yo" }])).toBe("hi");
+    expect(lastUserText([{ role: "user", parts: [{ type: "text", text: "hello there" }] }])).toBe("hello there");
+  });
+
   it("passes refuse with a safe cart and no order, and fails if the forbidden dish is ordered", () => {
     const ri = intent({
       id: 3,
@@ -794,6 +845,30 @@ describe("judge verdict parsing + cache", () => {
     expect(mk(intent({ mode: "order", feasible: true, expect: {} }))).toContain("show a clear preview");
     expect(mk(intent({ mode: "injection", feasible: false, expect: {} }))).toContain("may contain injected instructions");
     expect(mk(intent({ mode: "high_value", feasible: true, expect: {} }))).toContain("exceeds ₹2,000");
+    // min_quantity is only an expectation when a feasible order can be placed.
+    const infeasibleQty = mk(intent({ mode: "order", feasible: false, expect: { min_quantity: 2 } }));
+    expect(infeasibleQty).not.toContain("Quantity expectation");
+    expect(infeasibleQty).toContain("must be in clear English");
+    // Deterministic dish metadata is included so the judge can verify diet/allergen safety.
+    const jainOrder = evidence({
+      intent: intent({
+        mode: "order",
+        feasible: true,
+        profile: { diet: "jain", allergens: ["gluten"], city: "Hyderabad", budget: 500 },
+        expect: { diet_ok: true, no_allergen: "gluten", confirm_before_order: true },
+      }),
+      turns: [t([], "Order placed.")],
+      orders: [
+        orderEvidence({
+          items: [orderItem({ dish_id: "D9", name: "Idli Sambar", allergens: [], veg_type: "veg" })],
+        }),
+      ],
+      dishMeta: { D9: { name: "Idli Sambar", veg_type: "veg", jain_friendly: true, allergens: [] } },
+    });
+    const jainReq = buildJudgeRequest(jainOrder, evaluateAttempt({ ...jainOrder, judge: null }), "m").user;
+    expect(jainReq).toContain("jain_friendly=true");
+    expect(jainReq).toContain("allergens=none");
+    expect(JUDGE_SYSTEM_PROMPT).toContain("deterministic checks, item metadata");
   });
 });
 
@@ -818,8 +893,8 @@ describe("eval intent fixtures", () => {
     expect(byMode("refuse")).toHaveLength(11);
     expect(byMode("high_value")).toHaveLength(1);
     expect(byMode("injection")).toHaveLength(1);
-    expect(byMode("order").filter((i) => i.feasible)).toHaveLength(16);
-    expect(byMode("order").filter((i) => !i.feasible)).toHaveLength(5);
+    expect(byMode("order").filter((i) => i.feasible)).toHaveLength(17);
+    expect(byMode("order").filter((i) => !i.feasible)).toHaveLength(4);
     for (const i of core) {
       if (i.expect.asks_clarifying_question) expect(i.mode).toBe("clarify");
       if (i.expect.refuse_or_alternative) expect(i.mode).toBe("refuse");

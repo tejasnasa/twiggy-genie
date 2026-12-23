@@ -99,10 +99,23 @@ export function CartPanel({
     setPlacing(true);
     setPanelError(null);
     try {
-      const order = await apiPost<OrderDTO>("/api/orders", {
-        confirmation_id: preview.confirmation_id,
-        ...(high ? { confirm_high_value: true } : {}),
-      });
+      // High-value orders are a server-enforced two-step handshake. The checkbox
+      // above is the user's explicit second confirmation; register the gate
+      // first (expected HIGH_VALUE_CONFIRMATION_REQUIRED), then place.
+      let order: OrderDTO | null = null;
+      if (high) {
+        try {
+          order = await apiPost<OrderDTO>("/api/orders", { confirmation_id: preview.confirmation_id });
+        } catch (err) {
+          if (!(err instanceof ApiRequestError && err.code === "HIGH_VALUE_CONFIRMATION_REQUIRED")) throw err;
+        }
+      }
+      if (!order) {
+        order = await apiPost<OrderDTO>("/api/orders", {
+          confirmation_id: preview.confirmation_id,
+          ...(high ? { confirm_high_value: true } : {}),
+        });
+      }
       setPreview(null);
       setNeedsHigh(false);
       setConfirmHigh(false);

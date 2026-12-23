@@ -7,7 +7,7 @@ import { issueApiToken } from "@/lib/auth/service";
 import { AppError, errorResponse, readJson } from "@/lib/errors";
 import { buildAgentContext } from "@/lib/agent/context";
 import { buildAgentTools, connectMcp } from "@/lib/agent/mcp";
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION } from "@/lib/agent/prompt";
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION, lastUserText, replyLanguageHint } from "@/lib/agent/prompt";
 import { BudgetExceededError, ModelUnavailableError } from "@/lib/agent/budget";
 import { runAgentText } from "@/lib/agent/model";
 import { evalGuard } from "@/lib/evals/guard";
@@ -48,13 +48,14 @@ export async function POST(req: Request) {
     try {
       const tools = (await buildAgentTools(mcp)) as ToolSet;
       const contextBlock = await buildAgentContext(db, userId);
+      const languageNote = replyLanguageHint({ userText: lastUserText(body.messages) });
       const result = await runAgentText({
         db,
         userId,
         conversationId: body.conversationId ?? `eval-${body.intentId ?? "x"}`,
         intentId: body.intentId ?? null,
         kind: "eval",
-        system: `${SYSTEM_PROMPT}\n\n${contextBlock}`,
+        system: `${SYSTEM_PROMPT}\n\n${contextBlock}\n\n${languageNote}`,
         messages: body.messages as unknown as ModelMessage[],
         tools,
         ...(body.maxSteps ? { maxSteps: body.maxSteps } : {}),

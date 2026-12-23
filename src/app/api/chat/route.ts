@@ -6,11 +6,12 @@ import { requireWebSession } from "@/lib/auth/session";
 import { issueApiToken, newId } from "@/lib/auth/service";
 import { AppError, errorResponse, readJson } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION, languageHint } from "@/lib/agent/prompt";
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION, lastUserText, replyLanguageHint } from "@/lib/agent/prompt";
 import { buildAgentContext } from "@/lib/agent/context";
 import { buildAgentTools, connectMcp } from "@/lib/agent/mcp";
 import {
   DEEPSEEK_THINKING_DISABLED,
+  OPENROUTER_REASONING_DISABLED,
   selectModel,
 } from "@/lib/agent/model";
 import {
@@ -98,14 +99,14 @@ export async function POST(req: Request) {
 
       const result = streamText({
         model: selected.resolved.model,
-        system: `${SYSTEM_PROMPT}\n\n${contextBlock}${languageHint(language) ? `\n\n${languageHint(language)}` : ""}`,
+        system: `${SYSTEM_PROMPT}\n\n${contextBlock}\n\n${replyLanguageHint({ userText: lastUserText(messages), explicit: language })}`,
         messages: modelMessages,
         tools,
         stopWhen: stepCountIs(agentMaxSteps()),
         temperature: agentTemperature(),
         maxOutputTokens: agentMaxOutputTokens(),
         maxRetries: 1,
-        ...(selected.resolved.isDeepSeek ? { providerOptions: DEEPSEEK_THINKING_DISABLED } : {}),
+        providerOptions: selected.resolved.isDeepSeek ? DEEPSEEK_THINKING_DISABLED : OPENROUTER_REASONING_DISABLED,
         onEnd: async (event) => {
           try {
             const steps = event.steps ?? [];

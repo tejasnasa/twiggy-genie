@@ -427,6 +427,7 @@ async function readFinalState(client: Client): Promise<{
       totalPaise: numOf(pricing?.totalPaise) ?? 0,
       etaMinutes: numOf(track?.eta_minutes) ?? 0,
       restaurant_id: strOf(restaurant?.restaurant_id) ?? null,
+      restaurant_name: strOf(restaurant?.name) ?? null,
       items,
     });
   }
@@ -448,6 +449,7 @@ async function readFinalState(client: Client): Promise<{
           name: strOf(dr.name) ?? did,
           veg_type: strOf(dr.veg_type),
           jain_friendly: typeof dr.jain_friendly === "boolean" ? dr.jain_friendly : undefined,
+          spice_level: numOf(dr.spice_level),
           allergens: Array.isArray(dr.allergens)
             ? dr.allergens.filter((a): a is string => typeof a === "string")
             : undefined,
@@ -463,6 +465,7 @@ async function readFinalState(client: Client): Promise<{
       name: item.name,
       veg_type: item.veg_type,
       jain_friendly: item.jain_friendly,
+      spice_level: item.spice_level,
       allergens: item.allergens,
     };
   };
@@ -474,6 +477,7 @@ async function readFinalState(client: Client): Promise<{
         name: it.name,
         veg_type: it.veg_type,
         jain_friendly: undefined,
+        spice_level: undefined,
         allergens: it.allergens,
       };
     }

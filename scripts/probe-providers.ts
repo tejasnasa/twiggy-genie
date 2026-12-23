@@ -3,6 +3,7 @@ import { generateText, jsonSchema, stepCountIs, tool } from "ai";
 import { openDb } from "../src/lib/db/client";
 import {
   DEEPSEEK_THINKING_DISABLED,
+  OPENROUTER_REASONING_DISABLED,
   resolveModel,
 } from "../src/lib/agent/model";
 import {
@@ -137,6 +138,7 @@ async function main() {
         temperature: 0,
         maxOutputTokens: 16,
         maxRetries: 0,
+        providerOptions: OPENROUTER_REASONING_DISABLED,
       });
       const latencyMs = Date.now() - started;
       const usage = usageFromAiSdk((result as unknown as { totalUsage?: unknown }).totalUsage ?? result.usage, (result as unknown as { providerMetadata?: unknown }).providerMetadata);

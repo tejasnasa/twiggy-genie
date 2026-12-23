@@ -31,6 +31,8 @@ export type ResolvedModel = {
 
 /** DeepSeek thinking is explicitly disabled (temperature honoured, no reasoning tokens billed). */
 export const DEEPSEEK_THINKING_DISABLED = { deepseek: { thinking: { type: "disabled" } } } as const;
+/** OpenRouter-hosted DeepSeek models reason by default; disable it so small output caps reach the answer. */
+export const OPENROUTER_REASONING_DISABLED = { openrouter: { reasoning: { enabled: false } } } as const;
 
 export function resolveModel(modelId: string): ResolvedModel {
   const provider = providerForModel(modelId);
@@ -236,7 +238,7 @@ export async function runAgentText(opts: AgentTextOptions): Promise<AgentTextRes
         stopWhen: stepCountIs(maxSteps),
         temperature,
         maxOutputTokens: maxOut,
-        ...(resolved.isDeepSeek ? { providerOptions: DEEPSEEK_THINKING_DISABLED } : {}),
+        providerOptions: resolved.isDeepSeek ? DEEPSEEK_THINKING_DISABLED : OPENROUTER_REASONING_DISABLED,
         maxRetries: opts.maxRetries ?? 1,
         ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
       });

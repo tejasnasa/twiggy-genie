@@ -757,7 +757,7 @@ export async function previewGroupOrder(db: Database, code: string, hostUserId: 
       over_budget_by_paise: overBudgetBy,
     },
     next_step: highValue
-      ? "Total is above ₹2,000. Ask the host to explicitly confirm the total again, then call POST /place with confirm_high_value=true and the same confirmation_id."
+      ? "Total is above ₹2,000. Review and confirm the checkout first. After the host's first yes, do NOT place yet — show the exact total and ask the host to explicitly confirm the amount above ₹2,000 again. Only after a second explicit yes, call POST /place with confirm_high_value=true and the same confirmation_id."
       : "Host: review and confirm the group checkout to place the order with this confirmation_id.",
   };
 }
@@ -812,18 +812,26 @@ export async function placeGroupOrder(
   }
 
   const needsHighValue = conf.requiresHighValueConfirm || requiresHighValueConfirmation(pricing.totalPaise);
-  if (needsHighValue && opts.confirmHighValue !== true) {
-    throw new AppError(
-      "HIGH_VALUE_CONFIRMATION_REQUIRED",
-      `This group order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, above ₹2,000. Ask the host to explicitly confirm the total again, then retry with confirm_high_value=true and the same confirmation_id.`,
-      409,
-      {
+  if (needsHighValue) {
+    if (opts.confirmHighValue !== true || !conf.highValuePromptedAt) {
+      if (!conf.highValuePromptedAt) {
+        await db
+          .update(orderConfirmations)
+          .set({ highValuePromptedAt: now })
+          .where(eq(orderConfirmations.id, conf.id));
+      }
+      const msg =
+        opts.confirmHighValue === true && !conf.highValuePromptedAt
+          ? `This group order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, above ₹2,000, and still needs a second explicit confirmation. Do NOT place it yet: show this total and ask the host to confirm the amount above ₹2,000 again. Only after the host replies yes a second time, retry with confirm_high_value=true and the same confirmation_id.`
+          : `This group order total is ₹${(pricing.totalPaise / 100).toFixed(0)}, above ₹2,000. Ask the host to explicitly confirm the total again, then retry with confirm_high_value=true and the same confirmation_id.`;
+      throw new AppError("HIGH_VALUE_CONFIRMATION_REQUIRED", msg, 409, {
         total_paise: pricing.totalPaise,
         total: paiseToRupees(pricing.totalPaise),
         requires_high_value_confirmation: true,
+        second_confirmation_required: true,
         confirmation_id: conf.id,
-      },
-    );
+      });
+    }
   }
 
   const ctx = await loadUserContext(db, hostUserId);

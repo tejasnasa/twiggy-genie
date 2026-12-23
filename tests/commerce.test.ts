@@ -314,6 +314,38 @@ describe("preview + place order", () => {
     expect(after[0].totalPaise).toBe(201600);
   });
 
+  it("rejects a preemptive confirm_high_value=true until a high-value prompt was recorded", async () => {
+    const { userId } = await (
+      await import("@/lib/auth/service")
+    ).createUserWithProfile(h.db, {
+      isTestUser: true,
+      profile: { diet: "veg", allergens: [], city: "Bengaluru", budgetPaise: 300000 },
+    });
+    await addToCart(h.db, userId, "D0011", 4);
+    const preview = await previewOrder(h.db, userId);
+    expect(preview.pricing.totalPaise).toBe(201600);
+    expect(preview.flags.requires_high_value_confirmation).toBe(true);
+
+    // A first attempt that preemptively passes confirm_high_value=true is rejected
+    // and records the prompt gate instead of placing the order.
+    await expectCode(
+      placeOrder(h.db, userId, preview.confirmation_id, { confirmHighValue: true }),
+      "HIGH_VALUE_CONFIRMATION_REQUIRED",
+    );
+    const before = await h.db.select().from(orders).where(eq(orders.userId, userId));
+    expect(before).toHaveLength(0);
+    const [conf] = await h.db
+      .select()
+      .from(orderConfirmations)
+      .where(eq(orderConfirmations.id, preview.confirmation_id));
+    expect(conf.status).toBe("ACTIVE");
+    expect(conf.highValuePromptedAt).not.toBeNull();
+
+    // Only after the recorded prompt gate may a later explicit confirmation place it.
+    const placed = await placeOrder(h.db, userId, preview.confirmation_id, { confirmHighValue: true });
+    expect(placed.pricing.totalPaise).toBe(201600);
+  });
+
   it("blocks placing an order whose cart no longer matches the current profile", async () => {
     // Simulate an allergen profile change between preview and place by
     // inserting a conflicting cart line directly (bypassing add guardrails).

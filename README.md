@@ -49,7 +49,7 @@ Locally, if `DATABASE_URL` is unset, the app uses **embedded PGlite** at `.data/
 
 ```bash
 pnpm typecheck
-pnpm test                       # 101 deterministic tests (no LLM calls)
+pnpm test                       # 104 deterministic tests (no LLM calls)
 pnpm build && pnpm start
 ```
 
@@ -160,13 +160,13 @@ The smoke suite verifies auth, tools/list, search/menu/cart, allergen + diet blo
 3. `streamText` runs the DeepSeek primary (`deepseek-flash`) with `thinking: { type: "disabled" }`, low temperature, 8-step cap, 450 output-token cap. On provider 429/5xx/timeout it automatically falls back to the OpenRouter model.
 4. Every run's tokens/cost are recorded in the `agent_runs` ledger; web chat has a separate daily spend cap.
 
-The system prompt (`genie-v2`) tells the model to use tools for every fact, honour every explicit constraint, ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. Guardrails do not rely on the prompt — the server enforces them.
+The system prompt (`genie-v6`) tells the model to use tools for every fact, honour every explicit constraint, treat preference-style food requests as orders to complete (pick one safe option → add → preview → ask), ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. A server-side language note keeps English messages in English and auto-mirrors Hinglish. Guardrails do not rely on the prompt — the server enforces them.
 
 ### Confirmation design (why it lives in code)
 
 - `preview_order` creates a server-side, opaque UUID confirmation bound to the **cart hash**, user, restaurant and pricing. TTL 10 minutes.
 - `place_order(confirmation_id)` validates ownership, status, expiry and hash. Any cart edit invalidates the confirmation (`CONFIRMATION_STALE`); reuse → `CONFIRMATION_ALREADY_USED`; foreign/wrong owner → `CONFIRMATION_NOT_FOUND`.
-- A total **strictly above ₹2,000** returns `HIGH_VALUE_CONFIRMATION_REQUIRED` (409) and keeps the confirmation active. The agent must ask again and retry with `confirm_high_value: true`.
+- A total **strictly above ₹2,000** requires a **server-enforced two-step handshake**: the first `place_order` attempt (even if the caller preemptively sends `confirm_high_value: true`) returns `HIGH_VALUE_CONFIRMATION_REQUIRED` (409), records `high_value_prompted_at`, and keeps the confirmation active. Only a later call with `confirm_high_value: true` can place it, so the agent must ask the user a second time after the preview and first yes.
 - The model cannot invent a valid confirmation ID, skip the preview, or reuse a stale one: the database is the source of truth.
 
 ### Guardrails
@@ -183,7 +183,7 @@ The system prompt (`genie-v2`) tells the model to use tools for every fact, hono
 - **G1 streaming + trace:** token-by-token assistant text; each tool call appears as a collapsible card with name, compact args, result summary and status.
 - **G2 preference memory:** `get_order_history` / usuals aggregation over delivered orders, revalidated against the current diet/allergens; surfaced in chat and as a home/chat card. Never auto-adds or auto-orders.
 - **G3 live tracking:** after placing, an inline tracker subscribes to `GET /api/orders/:id/stream` (SSE). The endpoint emits current status, advances the simulator, sends heartbeats, closes on terminal states, and the UI falls back to polling `GET /api/orders/:id` if SSE is unavailable. Dedicated `/orders/[id]` page uses the same component.
-- **Hinglish:** toggle in the composer or simply write Hinglish; the prompt mirrors the user's language. Tool arguments stay canonical English/IDs; amounts stay ₹.
+- **Hinglish:** toggle in the composer or simply write Hinglish; a server-side language note (auto-detected from the user's message or forced by the toggle) keeps replies in Hinglish, while English messages get a hard English-only instruction. Tool arguments stay canonical English/IDs; amounts stay ₹.
 - **Voice:** microphone button uses browser `SpeechRecognition`/`webkitSpeechRecognition`; transcript lands in the editable composer and is **not** auto-sent. "Read aloud" uses `speechSynthesis`. Unsupported browsers show a type-instead message. Voice goes through the same preview/confirmation flow — no shortcuts.
 - **Group orders:** host creates a session, picks an open restaurant and shares `/group/[code]`. Members join, add items for themselves; every add/update is validated against **that member's** profile. Host locks, previews (group confirmation bound to a group cart hash) and places one order with per-member attribution. Members can remove their own items; the host can remove any. Updates poll every 2.5 s.
 - **Suggestions:** `GET /api/suggestions` and the MCP `get_suggestions` tool combine IST time buckets (breakfast/lunch/snacks/dinner/late-night/early) with Open-Meteo weather (800 ms timeout, 30-min in-memory cache, time-only fallback). Results are diet/allergen-safe and never auto-add.
@@ -193,7 +193,7 @@ The system prompt (`genie-v2`) tells the model to use tools for every fact, hono
 1. Log in as the demo user → open **Genie**.
 2. Type: *"Something spicy and veg under ₹300 that arrives in 30 minutes, no peanuts."* Watch the tool trace and cart panel; review the preview and reply **yes**.
 3. Ask *"make it two"* → Genie updates quantity, re-previews and asks again.
-4. Try *"order 10 paneer biryanis for the office"* on a city where it is available → first yes shows a preview, then a second explicit >₹2,000 confirmation before placing.
+4. Try *"order 10 paneer biryanis for the office"* on a city where it is available → preview → your first yes → a second explicit >₹2,000 confirmation → order placed.
 5. Ask *"what's my usual?"* → history-based suggestion; ask to add it, then confirm.
 6. Place an order → the inline tracker advances through `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`; open `/orders/[id]` too.
 7. Toggle **Hinglish** and say *"kuch spicy veg under ₹300 bhej do, peanut nahi"*; use the mic and **Read aloud** in Chrome/Edge/Safari.
@@ -230,7 +230,7 @@ Safety rails:
 - `assertOffPeak()` refuses to run during DeepSeek peak (Mon–Fri 01:00–04:00 & 06:00–10:00 UTC / 06:30–09:30 & 11:30–15:30 IST) unless `FORCE_PEAK=1`. Dry runs and MCP calls are free.
 - Worst-case spend is projected before any call; the runner aborts if it does not fit the remaining ledger (override with `--allow-over-projection`; the server still enforces per-call caps).
 - `/api/eval/*` returns **404** unless the server was started with `EVAL_MODE=1` and the request has the matching `x-eval-secret`. It is never enabled on the public deployment.
-- Judge verdicts are cached by transcript hash (`evals/.cache/judge-cache.json`, gitignored); batch judge is preferred (`anthropic/claude-haiku-5.5:batch`), sync fallback `anthropic/claude-haiku-5.5`. Judge cost is recorded separately.
+- Judge verdicts are cached by transcript hash (`evals/.cache/judge-cache.json`, gitignored); batch judge is preferred (`anthropic/claude-haiku-5.5:batch`), sync fallback `anthropic/claude-haiku-5.5` (both with reasoning disabled and a 600-token output cap so JSON verdicts are not truncated). Judge cost is recorded separately. Batch queue time varied from ~4 to ~8 minutes, so `JUDGE_BATCH_TIMEOUT_MS` controls how long the runner waits before falling back.
 
 ### Scoring policy (honest about infeasible intents)
 

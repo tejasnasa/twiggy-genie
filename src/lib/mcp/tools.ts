@@ -154,7 +154,7 @@ export const baseToolDefs: ToolDef[] = [
     description:
       "Validate the cart and create a short-lived confirmation snapshot (confirmation_id) showing exact line items, pricing breakdown, ETA, budget warning and flags. " +
       "MUST be called after the cart is final and before place_order. Show the preview to the user and wait for an explicit confirmation from them. " +
-      "Any cart change invalidates the confirmation. If flags.requires_high_value_confirmation is true (total above ₹2,000), show the total and ask the user to confirm the amount again explicitly before calling place_order with confirm_high_value=true.",
+      "Any cart change invalidates the confirmation. If flags.requires_high_value_confirmation is true (total above ₹2,000), the order needs TWO user confirmations after preview: show the preview and ask if they want to proceed; after their first yes, do NOT call place_order yet — show the exact total and ask them to explicitly confirm the amount above ₹2,000 again; only after a second explicit yes call place_order with confirm_high_value=true. The server rejects a preemptive confirm_high_value=true on the first attempt.",
     shape: {
       note: optional(z.string().max(300).describe("Optional short note from the user about the order")),
     },
@@ -168,8 +168,8 @@ export const baseToolDefs: ToolDef[] = [
     description:
       "Place the order using the confirmation_id returned by the latest preview_order after the user explicitly confirmed. " +
       "Never call this without a fresh preview_order and explicit user approval; never invent or reuse a confirmation_id. " +
-      "Orders over ₹2,000 require confirm_high_value=true, and only after the user explicitly confirms the total a second time. " +
-      "Errors: CONFIRMATION_REQUIRED, CONFIRMATION_NOT_FOUND, CONFIRMATION_EXPIRED, CONFIRMATION_STALE (cart changed), CONFIRMATION_ALREADY_USED, HIGH_VALUE_CONFIRMATION_REQUIRED (ask again, then retry with confirm_high_value=true and the same confirmation_id), ALLERGEN_CONFLICT, DIET_CONFLICT, RESTAURANT_CLOSED, CART_EMPTY.",
+      "Orders over ₹2,000 require two confirmations after preview: call place_order with confirm_high_value=true ONLY after the user explicitly confirms the above-₹2,000 total a second time (the first place attempt is rejected with HIGH_VALUE_CONFIRMATION_REQUIRED to record that the second ask is required). " +
+      "Errors: CONFIRMATION_REQUIRED, CONFIRMATION_NOT_FOUND, CONFIRMATION_EXPIRED, CONFIRMATION_STALE (cart changed), CONFIRMATION_ALREADY_USED, HIGH_VALUE_CONFIRMATION_REQUIRED (do not auto-retry; show the total, ask the user for a second explicit confirmation, then retry with confirm_high_value=true and the same confirmation_id), ALLERGEN_CONFLICT, DIET_CONFLICT, RESTAURANT_CLOSED, CART_EMPTY.",
     shape: {
       confirmation_id: z.string().min(1).max(80).describe("confirmation_id from the latest preview_order for this cart"),
       confirm_high_value: optional(
