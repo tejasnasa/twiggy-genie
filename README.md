@@ -160,7 +160,7 @@ The smoke suite verifies auth, tools/list, search/menu/cart, allergen + diet blo
 3. `streamText` runs the DeepSeek primary (`deepseek-flash`) with `thinking: { type: "disabled" }`, low temperature, 8-step cap, 450 output-token cap. On provider 429/5xx/timeout it automatically falls back to the OpenRouter model.
 4. Every run's tokens/cost are recorded in the `agent_runs` ledger; web chat has a separate daily spend cap.
 
-The system prompt (`genie-v6`) tells the model to use tools for every fact, honour every explicit constraint, treat preference-style food requests as orders to complete (pick one safe option → add → preview → ask), ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. A server-side language note keeps English messages in English and auto-mirrors Hinglish. Guardrails do not rely on the prompt — the server enforces them.
+The system prompt (`genie-v7`) tells the model to use tools for every fact, honour every explicit constraint, treat preference-style food requests as orders to complete (pick one safe option → add → preview → ask), ask **one** focused question only when materially ambiguous, and never place an order without a fresh preview and a user yes *after* that preview. A server-side language note keeps English messages in English and auto-mirrors Hinglish. Guardrails do not rely on the prompt — the server enforces them.
 
 ### Confirmation design (why it lives in code)
 
