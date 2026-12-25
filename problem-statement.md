@@ -132,7 +132,7 @@ MCP endpoint at `/mcp` with a bearer token per user; explain in the README how t
 
 **Before you submit:**
 
-- [ ] Repo is public, with commits across the 5 days.
+- [ ] Repo is public and created after the brief unlocked.
 - [ ] No secrets in the repo or its history.
 - [ ] Live link works in an incognito window.
 - [ ] `README.md`: setup, `.env.example`, test logins, feature status, AI usage log.
