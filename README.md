@@ -347,4 +347,4 @@ scripts/                 seed, migrate, MCP smoke, provider probe, eval server
 
 ## Submission summary (≤600 chars)
 
-Twiggy Genie is a full food-delivery backend, an authenticated remote MCP server, and Genie, a streaming web agent that uses the same MCP tools. It enforces allergens, diet, budgets, >₹2,000 re-confirmation and injection defense in code, with 40-intent evals and a Haiku judge. Built with Next.js, Postgres/Drizzle, the official MCP SDK, and DeepSeek + OpenRouter. Next: server-side voice fallback, distributed rate limits, and real payments/availability.
+Twiggy Genie is a food-delivery backend, an authenticated remote MCP server, and Genie, a streaming web agent that uses the same MCP tools. Guardrails in code block allergen/diet conflicts, redact injected menu text, void stale confirmations and require a second yes above ₹2,000. Built with Next.js, Postgres/Drizzle, the official MCP SDK, DeepSeek + OpenRouter; evals pass 40/40 + 4/4. Next: server-side voice fallback, distributed rate limits, real payments.
