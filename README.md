@@ -4,8 +4,8 @@
 
 Twiggy Genie is a small but complete food-delivery stack: a seeded commerce backend, an authenticated remote **MCP server** at `/mcp`, and **Genie**, a streaming web agent that uses literally the same MCP tools as an external assistant. Guardrails (allergens, diet, budgets, high-value confirmation, prompt injection) are enforced in code on the server, not just requested in a prompt.
 
-- **Live demo:** https://twiggy-genie-inky-six.vercel.app _(deployment link; verified in incognito before submission)_
-- **MCP endpoint:** `https://twiggy-genie-inky-six.vercel.app/mcp` (Streamable HTTP, per-user bearer token)
+- **Live demo:** https://twiggy.tejasnasa.me _(production; Vercel alias `twiggy-genie-inky-six.vercel.app` also serves it — verified in incognito before submission)_
+- **MCP endpoint:** `https://twiggy.tejasnasa.me/mcp` (Streamable HTTP, per-user bearer token)
 - **Demo login:** `demo@twiggy.test` / `demo1234`
 - **Stack:** Next.js 16 (App Router, Node runtime) · TypeScript · React 19 · Tailwind 4 · Drizzle ORM · Postgres (Neon in production, embedded PGlite locally) · official MCP TypeScript SDK · Vercel AI SDK v7 · DeepSeek primary + OpenRouter fallback/judge.
 
@@ -90,7 +90,7 @@ Or create a new account at `/signup`. Profiles can be edited at `/profile`.
 `POST /api/auth/token` creates a **fresh user** with that profile and returns a bearer token usable on `/mcp`:
 
 ```bash
-curl -s https://twiggy-genie-inky-six.vercel.app/api/auth/token \
+curl -s https://twiggy.tejasnasa.me/api/auth/token \
   -H "content-type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # {"token":"twg_..."}
@@ -129,7 +129,7 @@ Business-rule failures return `isError: true` with a structured payload:
   "mcpServers": {
     "twiggy": {
       "type": "http",
-      "url": "https://twiggy-genie-inky-six.vercel.app/mcp",
+      "url": "https://twiggy.tejasnasa.me/mcp",
       "headers": {
         "Authorization": "Bearer twg_YOUR_TOKEN"
       }
@@ -144,7 +144,7 @@ For local testing use `http://localhost:3000/mcp`. Some clients require `"type":
 
 ```bash
 pnpm smoke:mcp
-# or: MCP_URL=https://twiggy-genie-inky-six.vercel.app/mcp pnpm smoke:mcp
+# or: MCP_URL=https://twiggy.tejasnasa.me/mcp pnpm smoke:mcp
 ```
 
 The smoke suite verifies auth, tools/list, search/menu/cart, allergen + diet blocks, closed restaurants, confirmation stale/reuse/foreign checks, high-value confirmation, cancellation window, tracking and cross-user isolation.
