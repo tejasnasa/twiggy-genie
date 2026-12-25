@@ -49,7 +49,7 @@ Locally, if `DATABASE_URL` is unset, the app uses **embedded PGlite** at `.data/
 
 ```bash
 pnpm typecheck
-pnpm test                       # 104 deterministic tests (no LLM calls)
+pnpm test                       # 109 deterministic tests (no LLM calls)
 pnpm build && pnpm start
 ```
 
@@ -65,7 +65,7 @@ Copy `.env.example` → `.env.local` and fill in only what you need:
 | `OPENROUTER_API_KEY` / `FALLBACK_MODEL` | Fallback model + eval judge provider. |
 | `JUDGE_MODEL` | Default `anthropic/claude-haiku-5.5` (`:batch` used by the eval runner). |
 | `DEEPSEEK_BUDGET_USD` / `OPENROUTER_BUDGET_USD` | Hard spend caps (defaults $4.50 / $0.85). |
-| `WEB_CHAT_DAILY_USD` | Global daily cap for the public web chat (default $0.05). |
+| `WEB_CHAT_DAILY_USD` | Global daily cap for the public web chat (default $0.50; floored at $0.25 so the demo stays usable). |
 | `AGENT_MAX_STEPS`, `AGENT_MAX_OUTPUT_TOKENS` | Agent loop limits (8 / 450). |
 | `CONFIRM_TTL_SECONDS` | Preview confirmation lifetime (default 600 s). |
 | `ORDER_SIM_SPEED`, `ETA_SPEED_KMH` | Simulator acceleration and travel speed. |
@@ -173,7 +173,7 @@ The system prompt (`genie-v11`) tells the model to use tools for every fact, hon
 
 - Allergen and diet checks run at `add_to_cart`, `preview_order` and `place_order` against the current profile. `veg` excludes egg; `jain` requires `veg_type = "veg"` **and** `jain_friendly`.
 - Budget warnings come from the actual payable total (subtotal + 5% tax + delivery, ₹20 waived at ₹500 subtotal).
-- Untrusted restaurant/menu/member text is sanitized (control/bidi characters stripped, length capped) and returned in labelled data fields. Injected instructions are data, never commands.
+- Untrusted restaurant/menu/member text is sanitized (control/bidi characters stripped, instruction-like sentences redacted from returned descriptions, length capped) and returned in labelled data fields. Injected instructions are data, never commands — and external MCP clients never even receive the injected sentences.
 - Six intentionally malicious restaurant descriptions from the dataset are kept intact to exercise this behavior in tests/evals.
 
 ---
@@ -299,6 +299,7 @@ Budget policy: **$5 maximum DeepSeek** (hard cap set to $4.50 with buffer) and *
 | 23 Dec 2026 (off-peak) | Final 40-intent core eval + judge | DeepSeek `deepseek-flash` + `anthropic/claude-haiku-5.5:batch` | 40 agent turns + 39 batch judge calls (+1 cache hit) | agent **$0.044648** + judge **$0.005435** = **$0.050083** | 40/40 success, 0 violations; from `evals/results/latest.json`. |
 | 23 Dec 2026 (off-peak) | Extras eval (#101, #102, #103, #105) | DeepSeek `deepseek-flash` + `anthropic/claude-haiku-5.5` sync | 4 agent turns + 4 judge calls | agent **$0.006350** + judge **$0.001182** = **$0.007532** | 4/4 success, 0 violations; from `evals/results/extra.json`. |
 | 23 Dec 2026 | Live production web chat checks | DeepSeek `deepseek-flash` (fallback 0) | 2 post-reseed + earlier pre-reseed | post-reseed ledger **$0.007982448**; earlier pre-reseed ~**$0.003395** | Production Neon `agent_runs` ledger. The reseed erased pre-reseed ledger rows; that earlier amount was recorded from `agent_runs` before the reseed. |
+| 25 Dec 2026 | Pre-submission audit + hardening | — | 0 | $0.00 | Live + local end-to-end MCP/guardrail/confirmation audit; redacted injected sentences from tool descriptions; lenient token profile (city aliases, allergens string); raised default web-chat daily cap; 109 tests, typecheck and production build pass. |
 | **Total** | **All LLM usage** | DeepSeek primary + OpenRouter fallback/judge | — | DeepSeek ledger **$0.467167** local (+ ~$0.011377 production ≈ **$0.478544**); OpenRouter actual account usage **$0.068912206** of $1.00 (hard cap $0.85) | Combined ≈ **$0.547** against the $5 DeepSeek + $1 OpenRouter budget. OpenRouter actual usage was read from `GET /api/v1/key` after the final run; DeepSeek spend is the token-ledger estimate (no provider spend API). |
 
 The code enforces the caps: `agent_runs` stores tokens/cost per run; model selection refuses a provider once its cap is reached. Web chat additionally has `WEB_CHAT_DAILY_USD` and per-user/IP rate limits. Prices are configurable via `PRICE_TABLE_JSON`.
@@ -310,7 +311,7 @@ The code enforces the caps: `agent_runs` stores tokens/cost per run; model selec
 - Passwords hashed with bcrypt; web sessions are httpOnly, `SameSite=Lax` cookies. Machine tokens are random 32-byte values, stored SHA-256-hashed.
 - Every cart/order/confirmation/group query is scoped by the authenticated principal. Foreign confirmations are indistinguishable from missing ones.
 - Zod validates all REST/MCP inputs; error responses do not expose stack traces, SQL, tokens, or other users' data.
-- Untrusted dataset text is sanitized and rendered as text (never `dangerouslySetInnerHTML`); prompt-injection fixtures are kept in the seed.
+- Untrusted dataset text is sanitized and rendered as text (never `dangerouslySetInnerHTML`); prompt-injection fixtures are kept in the seed and instruction-like sentences are redacted from tool-returned descriptions.
 - Rate limits cover auth/chat/group lookup; `/mcp` and eval routes enforce auth; eval routes are hard-disabled without `EVAL_MODE=1`.
 - No secrets in the repo or history; `.env*` is gitignored; `.env.example` contains placeholders only.
 

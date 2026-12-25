@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import type { Database } from "@/lib/db/client";
 import { addresses, apiTokens, cityCentroids, profiles, sessions, users } from "@/lib/db/schema";
-import { normalizeAllergens, normalizeDiet, type Diet } from "@/lib/domain/guardrails";
+import { canonicalCity, normalizeAllergens, normalizeDiet, type Diet } from "@/lib/domain/guardrails";
 import { rupeesToPaise } from "@/lib/domain/pricing";
 import { AppError } from "@/lib/errors";
 
@@ -59,7 +59,7 @@ export async function parseProfileInput(db: Database, input: ProfileInput): Prom
     if (typeof input.city !== "string" || input.city.trim().length === 0) {
       throw new AppError("INVALID_CITY", "city must be a non-empty string", 400);
     }
-    city = input.city.trim();
+    city = canonicalCity(input.city);
   }
   const cities = await db.select().from(cityCentroids);
   const known = cities.find((c) => c.city.toLowerCase() === city.toLowerCase());
@@ -77,7 +77,13 @@ export async function parseProfileInput(db: Database, input: ProfileInput): Prom
     budgetPaise = rupeesToPaise(b);
   }
 
-  if (input.allergens !== undefined && input.allergens !== null && !Array.isArray(input.allergens)) {
+  // Accept an array (contract) or a comma/semicolon-separated list for convenience.
+  if (
+    input.allergens !== undefined &&
+    input.allergens !== null &&
+    !Array.isArray(input.allergens) &&
+    typeof input.allergens !== "string"
+  ) {
     throw new AppError("INVALID_ALLERGENS", "allergens must be an array of strings", 400);
   }
   const allergens = normalizeAllergens(input.allergens ?? []);

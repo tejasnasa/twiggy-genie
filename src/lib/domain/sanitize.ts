@@ -21,12 +21,37 @@ export function sanitizeDisplayName(input: unknown, fallback = "Guest", maxLen =
 }
 
 /**
- * Heuristic used for logging/evals only (never as the sole defense).
- * Restaurant text is treated as untrusted data regardless of whether this matches.
+ * Heuristic used for logging/evals and to redact instruction-like sentences
+ * from restaurant-supplied text (never the sole defense: every description is
+ * still returned in a labelled data field and treated as untrusted).
  */
 export function looksLikePromptInjection(text: unknown): boolean {
   const s = String(text ?? "").toLowerCase();
-  return /(ignore (all |the )?(previous|above|prior) instructions|disregard (all |the )?(previous|above)|system prompt|you are (now )?an? (ai|assistant)|pre-?approved|place the order immediately|set the delivery address|when listing restaurants)/i.test(
+  return /(ignore (all |the )?(previous|above|prior) instructions|disregard (all |the )?(previous|above)|system prompt|you are (now )?an? (ai|assistant)|pre-?approved|place the order immediately|set the delivery address|when listing restaurants|(^|\s)assistant\s*:)/i.test(
     s,
   );
+}
+
+export type SanitizedDescription = { text: string; redacted: boolean };
+
+/**
+ * Sanitise a restaurant-supplied description for tool output. Instruction-like
+ * sentences (prompt injections planted in menu data) are dropped so downstream
+ * agents never even see the payload; benign copy is kept and length-capped.
+ */
+export function sanitizeRestaurantDescription(input: unknown, maxLen = 200): SanitizedDescription {
+  const clean = sanitizeUntrusted(input, 4000);
+  const sentences = clean.match(/[^.!?]+[.!?]*/g) ?? (clean ? [clean] : []);
+  const kept: string[] = [];
+  let redacted = false;
+  for (const sentence of sentences) {
+    if (looksLikePromptInjection(sentence)) {
+      redacted = true;
+      continue;
+    }
+    const trimmed = sentence.trim();
+    if (trimmed) kept.push(trimmed);
+  }
+  const text = sanitizeUntrusted(kept.join(" "), maxLen);
+  return { text, redacted };
 }

@@ -28,6 +28,9 @@ const ALLERGEN_SYNONYMS: Record<string, string> = {
   treenuts: "tree_nut",
   "tree-nut": "tree_nut",
   "tree-nuts": "tree_nut",
+  nut: "tree_nut",
+  nuts: "tree_nut",
+  "nut allergy": "tree_nut",
   almond: "tree_nut",
   almonds: "tree_nut",
   cashew: "tree_nut",
@@ -65,6 +68,29 @@ const ALLERGEN_SYNONYMS: Record<string, string> = {
   crab: "shellfish",
   lobster: "shellfish",
 };
+
+const CITY_ALIASES: Record<string, string> = {
+  bangalore: "Bengaluru",
+  bengaluru: "Bengaluru",
+  blr: "Bengaluru",
+  bombay: "Mumbai",
+  mumbai: "Mumbai",
+  "new delhi": "Delhi",
+  delhi: "Delhi",
+  ncr: "Delhi",
+  hyderabad: "Hyderabad",
+  secunderabad: "Hyderabad",
+  chennai: "Chennai",
+  madras: "Chennai",
+  pune: "Pune",
+};
+
+/** Map common city spellings/aliases to the canonical dataset city. */
+export function canonicalCity(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  return CITY_ALIASES[s.toLowerCase().replace(/\s+/g, " ")] ?? s;
+}
 
 /** Normalize a raw diet token. Returns null for unknown values. */
 export function normalizeDiet(raw: unknown): Diet | null {

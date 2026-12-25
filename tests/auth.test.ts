@@ -54,4 +54,11 @@ describe("token contract logic", () => {
     expect(ok).toBeTruthy();
     await expect(createTokenUser(handle.db, { diet: 123 })).rejects.toBeInstanceOf(AppError);
   });
+
+  it("accepts city aliases and a comma-separated allergens string", async () => {
+    const aliased = await createTokenUser(handle.db, { diet: "veg", city: "bangalore", allergens: "peanut, milk" });
+    expect(aliased.token.startsWith("twg_")).toBe(true);
+    const resolved = await resolveBearerToken(handle.db, aliased.token);
+    expect(resolved?.userId).toBe(aliased.userId);
+  });
 });

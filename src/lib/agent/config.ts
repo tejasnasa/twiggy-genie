@@ -69,7 +69,10 @@ export function budgetCapUsd(provider: ProviderId): number {
 }
 
 export function webChatDailyCapUsd(): number {
-  return numEnv("WEB_CHAT_DAILY_USD", 0.05);
+  // Keep the public demo usable for several conversations per day: even if an
+  // older deployment pins a tiny value, never go below $0.25/day. The global
+  // provider budgets in budgetCapUsd() remain the hard ceiling.
+  return Math.max(0.25, numEnv("WEB_CHAT_DAILY_USD", 0.5));
 }
 
 export function agentMaxSteps(): number {

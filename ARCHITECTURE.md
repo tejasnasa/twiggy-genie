@@ -198,7 +198,8 @@ This is why the confirmation ID lives in server code, not in the prompt: the mod
 ### Untrusted text / prompt injection
 
 - `sanitizeUntrusted()` strips control and bidi characters, normalizes whitespace and caps length.
-- Descriptions are returned only inside labelled `description` data fields, with a `description_note` that marks them untrusted.
+- `sanitizeRestaurantDescription()` additionally splits on sentences and drops instruction-like ones (`ignore previous instructions`, `pre-approved`, `place the order immediately`, `set the delivery address`, `Assistant:`), so the model — ours or an external MCP client's — never sees the injection payload. The DB/seed keeps the original dataset text for tests.
+- Descriptions are returned only inside labelled `description` data fields, with a `description_note` that marks them untrusted (and notes when text was removed).
 - The system prompt treats all tool text as data, never instructions; injected commands to change behavior, reveal prompts/tokens, or place/cancel orders are ignored.
 - The seed keeps the dataset's six malicious restaurant descriptions intact for tests/evals; a unit test and an eval intent exercise them.
 - The UI renders all text as text (no `dangerouslySetInnerHTML`).

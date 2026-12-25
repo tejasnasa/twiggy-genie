@@ -51,7 +51,7 @@ export const baseToolDefs: ToolDef[] = [
       max_price: optional(z.number().positive().max(100000).describe("Maximum rupees per dish")),
       min_rating: optional(z.number().min(0).max(5).describe("Minimum restaurant rating (0-5)")),
       max_eta_minutes: optional(z.number().positive().max(600).describe("Maximum total ETA in minutes")),
-      veg_only: optional(z.boolean().describe("Only show fully vegetarian restaurants (no egg/non-veg dishes)")),
+      veg_only: optional(z.boolean().describe("Only match vegetarian dishes (veg_type=veg; excludes egg and non-veg)")),
       jain_only: optional(z.boolean().describe("Only consider Jain-friendly veg dishes")),
       city: optional(z.string().max(60).describe("City to search; defaults to the user's profile city")),
       sort: optional(z.enum(["rating", "eta", "price"]).describe("Sort order; default rating")),
